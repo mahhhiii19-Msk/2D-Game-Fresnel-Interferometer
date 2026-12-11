@@ -24,6 +24,8 @@
   const ripplesBadgeEl = document.getElementById("ripplesBadge");
   const scoreBadgeEl = document.getElementById("scoreBadge");
   const challengeBadgeEl = document.getElementById("challengeBadge");
+  const stormBadgeEl = document.getElementById("stormBadge");
+  const stormSubBadgeEl = document.getElementById("stormSubBadge");
   const resourceHistoryBadgeEl = document.getElementById("resourceHistoryBadge");
   const resourceSummaryEl = document.getElementById("resourceSummary");
 
@@ -140,6 +142,7 @@
       shadowHazard: true,
       hasLightning: true,
       hasStormInterference: true,
+      hasStormSurvival: true,
       singleChannelOnly: false,
       channelCount: 3,
       nodeCount: 4,
@@ -287,6 +290,10 @@
     lightningX: 600,
     stormInterference: 0,
     stormSurgeTimer: 9.5,
+    stormPhase: "calm", // "calm" | "warning" | "severe"
+    stormPhaseTimer: 6.0,
+    stormsSurvived: 0,
+    stormTargetNodeIndex: 0,
 
     player: {
       x: 340,
@@ -422,6 +429,10 @@
     state.lightningX = 620;
     state.stormInterference = 0;
     state.stormSurgeTimer = 9.5;
+    state.stormPhase = "calm";
+    state.stormPhaseTimer = 6.0;
+    state.stormsSurvived = 0;
+    state.stormTargetNodeIndex = 0;
 
     updateAlignment();
     updateHUD();
@@ -903,7 +914,55 @@
       }
     }
 
-    if (lvl.hasStormInterference) {
+    if (lvl.hasStormSurvival) {
+      state.stormPhaseTimer -= dt;
+      if (state.stormPhase === "calm" && state.stormPhaseTimer <= 0) {
+        state.stormPhase = "warning";
+        state.stormPhaseTimer = 3.0;
+        state.stormTargetNodeIndex = Math.floor(Math.random() * state.nodes.length);
+        const targetNode = state.nodes[state.stormTargetNodeIndex];
+        addFloatingText(
+          WORLD_WIDTH / 2,
+          98,
+          `⚠ STORM WARNING: ${targetNode ? targetNode.label : "Node"} Interference in 3s!`,
+          "#ffb84d"
+        );
+      } else if (state.stormPhase === "warning" && state.stormPhaseTimer <= 0) {
+        state.stormPhase = "severe";
+        state.stormPhaseTimer = 4.5;
+        state.stormInterference = 4.5;
+        state.lightningFlash = 0.85;
+        state.feedbackFlash = { color: "#ff5c77", alpha: 0.3 };
+        const targetNode = state.nodes[state.stormTargetNodeIndex] || state.nodes[0];
+        if (targetNode) {
+          targetNode.phase = (targetNode.phase + 1) % 4;
+          updateAlignment();
+          addFloatingText(
+            targetNode.x,
+            targetNode.y - 44,
+            `⚡ SEVERE STORM! ${targetNode.label} Disrupted`,
+            "#ff5c77"
+          );
+        }
+      } else if (state.stormPhase === "severe" && state.stormPhaseTimer <= 0) {
+        state.stormPhase = "calm";
+        state.stormPhaseTimer = 6.0;
+        state.stormInterference = 0;
+        state.stormsSurvived += 1;
+        state.score += 100;
+        const gained = addEnergy(6, "+6% Storm Survived");
+        addFloatingText(
+          WORLD_WIDTH / 2,
+          98,
+          `SAFE ALIGNMENT WINDOW! (+${Math.round(gained)}% Energy • +100 pts)`,
+          "#2be4b8"
+        );
+        if (state.recoveryPoints.length === 0) {
+          state.recoverySpawnsLeft = Math.max(state.recoverySpawnsLeft, 1);
+          state.recoverySpawnTimer = 0.4;
+        }
+      }
+    } else if (lvl.hasStormInterference) {
       state.stormSurgeTimer -= dt;
       if (state.stormSurgeTimer <= 0) {
         state.stormSurgeTimer = 9.5;
@@ -1387,9 +1446,10 @@
       }
     }
 
-    // Resource drain, gradual recovery when aligned, & resonance build
+    // Resource drain (scaled by Severe storm), gradual recovery when aligned, & resonance build
     const alignRatio = state.alignment / 100;
-    const activeDrain = lvl.energyDrain + (1 - alignRatio) * lvl.misalignPenalty;
+    const severePenalty = lvl.hasStormSurvival && state.stormPhase === "severe" ? 1.4 : 0;
+    const activeDrain = lvl.energyDrain + (1 - alignRatio) * lvl.misalignPenalty + severePenalty;
     state.energy = Math.max(0, state.energy - activeDrain * dt);
 
     if (state.alignment === 100) {
@@ -1482,6 +1542,26 @@
 
     if (resourceHistoryBadgeEl && state.resourceHistory.length > 0) {
       resourceHistoryBadgeEl.textContent = state.resourceHistory.join(" • ");
+    }
+
+    if (stormBadgeEl && stormSubBadgeEl) {
+      if (!lvl.hasStormSurvival) {
+        stormBadgeEl.textContent = lvl.stormIntensity > 0 ? "SQUALL" : "CALM";
+        stormBadgeEl.style.color = lvl.stormIntensity > 0 ? "#ffb84d" : "#2be4b8";
+        stormSubBadgeEl.textContent = lvl.stormIntensity > 0 ? "ACTIVE" : "CLEAR";
+      } else if (state.stormPhase === "severe") {
+        stormBadgeEl.textContent = "SEVERE";
+        stormBadgeEl.style.color = "#ff5c77";
+        stormSubBadgeEl.textContent = `SURVIVED: ${state.stormsSurvived}`;
+      } else if (state.stormPhase === "warning") {
+        stormBadgeEl.textContent = "WARNING";
+        stormBadgeEl.style.color = "#ffb84d";
+        stormSubBadgeEl.textContent = `${state.stormPhaseTimer.toFixed(1)}s`;
+      } else {
+        stormBadgeEl.textContent = "CALM";
+        stormBadgeEl.style.color = "#2be4b8";
+        stormSubBadgeEl.textContent = `SAFE ${state.stormPhaseTimer.toFixed(1)}s`;
+      }
     }
   }
 
@@ -1777,7 +1857,14 @@
       { baseY: 524, amp: 9.5, freq: 0.027, speed: 2.8, color: "rgba(24, 96, 142, 0.94)", crest: "rgba(160, 252, 255, 0.28)" }
     ];
 
-    const stormBoost = 1 + lvl.stormIntensity * 0.7;
+    const phaseWaveMult = !lvl.hasStormSurvival
+      ? 1
+      : state.stormPhase === "severe"
+        ? 1.42
+        : state.stormPhase === "warning"
+          ? 1.15
+          : 0.72;
+    const stormBoost = (1 + lvl.stormIntensity * 0.7) * phaseWaveMult;
 
     for (const layer of waveLayers) {
       ctx.fillStyle = layer.color;
@@ -2170,6 +2257,22 @@
       ctx.moveTo(node.x, node.y + node.radius);
       ctx.lineTo(node.x, node.y + 66);
       ctx.stroke();
+
+      // Phase 14: Storm warning / severe interference ring on targeted node
+      if (
+        lvl.hasStormSurvival &&
+        (state.stormPhase === "warning" || state.stormPhase === "severe") &&
+        state.nodes[state.stormTargetNodeIndex] === node
+      ) {
+        ctx.strokeStyle =
+          state.stormPhase === "severe" ? "rgba(255, 92, 119, 0.9)" : "rgba(255, 184, 77, 0.85)";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius + 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Outer phase ring
       ctx.strokeStyle = node.hovered || nearest === node ? "#ffb84d" : "rgba(56, 242, 255, 0.45)";
