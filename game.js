@@ -174,6 +174,7 @@
       description: "Full-power Fresnel resonance under maximum coastal storm load.",
       theme: "final",
       hasGiantBeacon: true,
+      hasGuardian: true,
       energyDrain: 4.1,
       misalignPenalty: 3.3,
       energyRecovery: 4.0,
@@ -322,6 +323,10 @@
     stormTargetNodeIndex: 0,
     lastControlAction: { text: "Ready for calibration", err: false },
     beaconActivationAnim: 0,
+    guardianStage: 1,
+    guardianShield: 100,
+    guardianStageFlash: 0,
+    guardianDefeatedAnim: 0,
 
     player: {
       x: 340,
@@ -463,6 +468,10 @@
     state.stormTargetNodeIndex = 0;
     state.lastControlAction = { text: "Ready for calibration", err: false };
     state.beaconActivationAnim = 0;
+    state.guardianStage = 1;
+    state.guardianShield = 100;
+    state.guardianStageFlash = 0;
+    state.guardianDefeatedAnim = 0;
 
     updateAlignment();
     updateHUD();
@@ -497,18 +506,26 @@
   function triggerWin() {
     state.mode = "won";
     state.beaconActivationAnim = 1.0;
-    setControlAction("BEACON ACTIVATED! 100%", false);
     const lvl = LEVELS[state.currentLevelIndex];
+    if (lvl.hasGuardian) {
+      state.guardianShield = 0;
+      state.guardianDefeatedAnim = 1.0;
+      setControlAction("GUARDIAN VANQUISHED! BEACON ONLINE", false);
+    } else {
+      setControlAction("BEACON ACTIVATED! 100%", false);
+    }
     const efficiency = computeEfficiency();
     const effBonus = efficiency * 4;
     state.score += effBonus;
 
-    winTitleEl.textContent =
-      state.currentLevelIndex === LEVELS.length - 1
+    winTitleEl.textContent = lvl.hasGuardian
+      ? "FINAL BEACON GUARDIAN VANQUISHED!"
+      : state.currentLevelIndex === LEVELS.length - 1
         ? "FINAL BEACON ACTIVATED!"
         : `Level ${lvl.id} Stabilized!`;
-    winMessageEl.textContent =
-      state.currentLevelIndex < LEVELS.length - 1
+    winMessageEl.textContent = lvl.hasGuardian
+      ? `All 3 Guardian Stages conquered! Final Score: ${state.score} (+${effBonus} Efficiency). The coastal beacon network shines at full power.`
+      : state.currentLevelIndex < LEVELS.length - 1
         ? `${lvl.name} locked! Score: ${state.score} (+${effBonus} Efficiency) • Cancelled ${state.ripplesCancelled} ripples.`
         : `All coastal beacons synchronized! Final Score: ${state.score} (+${effBonus} Efficiency).`;
 
@@ -930,6 +947,14 @@
       state.beaconActivationAnim = Math.max(0, state.beaconActivationAnim - dt * 0.45);
     }
 
+    if (state.guardianStageFlash > 0) {
+      state.guardianStageFlash = Math.max(0, state.guardianStageFlash - dt * 1.2);
+    }
+
+    if (state.guardianDefeatedAnim > 0) {
+      state.guardianDefeatedAnim = Math.max(0, state.guardianDefeatedAnim - dt * 0.5);
+    }
+
     if (state.mode !== "playing") return;
 
     state.levelTime += dt;
@@ -960,7 +985,7 @@
       }
     }
 
-    if (lvl.hasStormSurvival) {
+    if (lvl.hasStormSurvival && (!lvl.hasGuardian || state.guardianStage >= 3)) {
       state.stormPhaseTimer -= dt;
       if (state.stormPhase === "calm" && state.stormPhaseTimer <= 0) {
         state.stormPhase = "warning";
@@ -1441,6 +1466,31 @@
         state.networkSyncWave = 1.0;
         state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
         spawnCancellationParticles(ripple.x, ripple.y, pattern ? pattern.color : "#38f2ff");
+
+        // Phase 17: Final Beacon Guardian 3-Stage Progression
+        if (lvl.hasGuardian) {
+          state.guardianShield = Math.max(
+            0,
+            Math.round(((lvl.ripplesTarget - state.ripplesCancelled) / lvl.ripplesTarget) * 100)
+          );
+          const nextStage = state.ripplesCancelled < 2 ? 1 : state.ripplesCancelled < 4 ? 2 : 3;
+          if (nextStage > state.guardianStage && state.ripplesCancelled < lvl.ripplesTarget) {
+            state.guardianStage = nextStage;
+            state.guardianStageFlash = 1.0;
+            state.score += 150;
+            addEnergy(8, `+8% Stage ${nextStage - 1} Clear`);
+            const stageMsg =
+              nextStage === 2
+                ? "⚡ GUARDIAN STAGE 2: PRISM SYNCHRONIZATION & RESOURCES!"
+                : "⚡ GUARDIAN STAGE 3: STORM & FOG SURGE!";
+            addFloatingText(WORLD_WIDTH / 2, 125, stageMsg, "#ffb84d");
+            setControlAction(`Guardian Stage ${nextStage}/3 Active`, false);
+            if (state.recoveryPoints.length === 0) {
+              state.recoverySpawnsLeft = Math.max(state.recoverySpawnsLeft, 1);
+              state.recoverySpawnTimer = 0.5;
+            }
+          }
+        }
         addFloatingText(
           ripple.x,
           ripple.y - 24,
@@ -1711,7 +1761,9 @@
     drawOceanWaves(lvl);
     drawCoastalChannels();
     drawPlatforms();
+    drawGuardianArena(lvl);
     drawGiantCentralBeacon(lvl);
+    drawBeaconGuardian(lvl);
     drawInterferometerBeams();
     drawEmitterAndReceiver();
     drawWaveSplitterNodes();
@@ -2328,6 +2380,111 @@
       ctx.beginPath();
       ctx.arc(px, py, 3, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawGuardianArena(lvl) {
+    if (!lvl.hasGuardian) return;
+
+    ctx.save();
+    // Arena boundary pylons & subtle energy barrier framing the final challenge
+    const pulse = 0.35 + 0.2 * Math.sin(state.time * 3);
+    ctx.strokeStyle = `rgba(199, 125, 255, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 12, WORLD_WIDTH - 32, WORLD_HEIGHT - 24);
+    ctx.restore();
+  }
+
+  function drawBeaconGuardian(lvl) {
+    if (!lvl.hasGuardian) return;
+
+    const gx = 578;
+    const gy = 165;
+
+    ctx.save();
+
+    // Stage completion burst effect
+    if (state.guardianStageFlash > 0) {
+      const r = (1 - state.guardianStageFlash) * 240 + 30;
+      ctx.strokeStyle = `rgba(255, 184, 77, ${state.guardianStageFlash.toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Guardian defeat stabilization wave
+    if (state.guardianDefeatedAnim > 0) {
+      const r = (1 - state.guardianDefeatedAnim) * 420 + 30;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${state.guardianDefeatedAnim.toFixed(2)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(gx, gy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (state.guardianShield > 0) {
+      // Swirling dark-energy guardian aura around the Final Beacon
+      const auraR = 68 + Math.sin(state.time * 3.5) * 6;
+      const grad = ctx.createRadialGradient(gx, gy, 18, gx, gy, auraR);
+      grad.addColorStop(0, "rgba(18, 6, 36, 0.72)");
+      grad.addColorStop(0.65, "rgba(157, 78, 221, 0.35)");
+      grad.addColorStop(1, "rgba(255, 56, 100, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Orbiting shadow tendrils
+      for (let i = 0; i < 4; i++) {
+        const ang = state.time * (1.4 + state.guardianStage * 0.35) + (i * Math.PI) / 2;
+        const tx = gx + Math.cos(ang) * 54;
+        const ty = gy + Math.sin(ang) * 26;
+        ctx.fillStyle = "rgba(255, 92, 119, 0.75)";
+        ctx.beginPath();
+        ctx.arc(tx, ty, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Guardian eyes above the beacon
+      ctx.fillStyle = "#ff4d6d";
+      ctx.beginPath();
+      ctx.arc(gx - 10, gy - 48, 3.2, 0, Math.PI * 2);
+      ctx.arc(gx + 10, gy - 48, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Guardian Progress Meter (top-left/bottom-bar inside arena)
+    if (state.mode === "playing") {
+      const barW = 220;
+      const barX = (WORLD_WIDTH - barW) / 2;
+      const barY = 78;
+      const stageNames = ["ALIGNMENT", "SYNC & ENERGY", "STORM & FOG"];
+      const stageLabel = stageNames[state.guardianStage - 1] || "FINAL";
+
+      ctx.fillStyle = "rgba(12, 8, 24, 0.84)";
+      ctx.strokeStyle = "rgba(199, 125, 255, 0.55)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, 24, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(255, 92, 119, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(barX + 4, barY + 15, ((barW - 8) * state.guardianShield) / 100, 5, 3);
+      ctx.fill();
+
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#e6d4ff";
+      ctx.fillText(
+        `GUARDIAN STAGE ${state.guardianStage}/3 (${stageLabel}) • SHIELD ${state.guardianShield}%`,
+        WORLD_WIDTH / 2,
+        barY + 11
+      );
     }
 
     ctx.restore();
