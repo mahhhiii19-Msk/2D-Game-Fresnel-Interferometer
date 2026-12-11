@@ -22,6 +22,8 @@
   const alignmentBadgeEl = document.getElementById("alignmentBadge");
   const alignmentStatusEl = document.getElementById("alignmentStatus");
   const ripplesBadgeEl = document.getElementById("ripplesBadge");
+  const scoreBadgeEl = document.getElementById("scoreBadge");
+  const challengeBadgeEl = document.getElementById("challengeBadge");
   const resourceSummaryEl = document.getElementById("resourceSummary");
 
   const startBtn = document.getElementById("startBtn");
@@ -219,12 +221,16 @@
     driftTimer: 0,
     floatingTexts: [],
 
-    // Phase 3 & 5: Destructive ripples & resource tracking
+    // Phase 3, 5 & 6: Destructive ripples, patterns & resource tracking
     ripples: [],
     cancelPulses: [],
     cancelBursts: [],
+    cancelParticles: [],
     ripplesCancelled: 0,
-    rippleSpawnTimer: 1.5,
+    rippleSpawnTimer: 1.8,
+    incomingWarning: null,
+    challengeIndex: 0,
+    score: 0,
     cancelCooldown: 0,
     shiftCount: 0,
     energySpentOnShifts: 0,
@@ -300,8 +306,12 @@
     state.ripples = [];
     state.cancelPulses = [];
     state.cancelBursts = [];
+    state.cancelParticles = [];
     state.ripplesCancelled = 0;
-    state.rippleSpawnTimer = 1.6;
+    state.rippleSpawnTimer = 1.8;
+    state.incomingWarning = null;
+    state.challengeIndex = 0;
+    state.score = 0;
     state.cancelCooldown = 0;
     state.shiftCount = 0;
     state.energySpentOnShifts = 0;
@@ -351,8 +361,8 @@
     winTitleEl.textContent = `Level ${lvl.id} Stabilized!`;
     winMessageEl.textContent =
       state.currentLevelIndex < LEVELS.length - 1
-        ? `${lvl.name} locked at 100% resonance! Cancelled ${state.ripplesCancelled} destructive ripples with ${Math.ceil(state.energy)}% energy remaining.`
-        : `All coastal beacons are synchronized! Cancelled ${state.ripplesCancelled} ripples to protect the Final Beacon.`;
+        ? `${lvl.name} locked at 100% resonance! Score: ${state.score} • Cancelled ${state.ripplesCancelled} ripples.`
+        : `All coastal beacons are synchronized! Final Score: ${state.score} • Cancelled ${state.ripplesCancelled} ripples.`;
 
     if (resourceSummaryEl) {
       resourceSummaryEl.innerHTML = `
@@ -437,6 +447,8 @@
 
     if (state.alignment === 100) {
       state.feedbackFlash = { color: "#2be4b8", alpha: 0.22 };
+    } else if (state.ripples.length > 0 && state.alignment < 50) {
+      addFloatingText(node.x, node.y - 54, "Misaligned — Match Amber Notches", "#ff5c77");
     }
     updateHUD();
   }
@@ -645,6 +657,15 @@
       if (b.alpha <= 0) state.cancelBursts.splice(i, 1);
     }
 
+    // Phase 6: Update cancellation spark particles
+    for (let i = state.cancelParticles.length - 1; i >= 0; i--) {
+      const pt = state.cancelParticles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) state.cancelParticles.splice(i, 1);
+    }
+
     if (state.feedbackFlash.alpha > 0) {
       state.feedbackFlash.alpha = Math.max(0, state.feedbackFlash.alpha - dt * 0.8);
     }
@@ -725,23 +746,110 @@
     { id: "β", x: 880, y: 474, label: "Channel β" }
   ];
 
-  function updateRipples(dt, lvl) {
-    // Spawn destructive ripples moving from open sea toward narrow coastal channels
-    state.rippleSpawnTimer -= dt;
-    if (state.rippleSpawnTimer <= 0) {
-      state.rippleSpawnTimer = lvl.rippleSpawnInterval;
-      const targetChannel = lvl.singleChannelOnly
-        ? COASTAL_CHANNELS[0]
-        : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
-      state.ripples.push({
-        x: WORLD_WIDTH + 18,
-        y: 474 + (Math.random() * 16 - 8),
-        targetX: targetChannel.x,
-        channelLabel: lvl.singleChannelOnly ? "Narrow Channel" : targetChannel.label,
-        speed: lvl.rippleSpeed,
-        radius: 14,
-        cancelled: false
+  // Phase 6: Three distinct destructive ripple patterns (Slow, Medium, Fast)
+  const RIPPLE_PATTERNS = [
+    {
+      id: "tidal",
+      name: "Tidal Surge",
+      speedLabel: "SLOW",
+      speedMult: 0.78,
+      freq: 0.09,
+      amp: 6,
+      color: "#ff9f43",
+      breachDamage: 8,
+      energyReward: 6,
+      score: 100,
+      targets: [1, 2]
+    },
+    {
+      id: "harmonic",
+      name: "Harmonic Crosswave",
+      speedLabel: "MEDIUM",
+      speedMult: 1.04,
+      freq: 0.18,
+      amp: 8.5,
+      color: "#ff5c77",
+      breachDamage: 10,
+      energyReward: 8,
+      score: 150,
+      targets: [2, 3]
+    },
+    {
+      id: "squall",
+      name: "Squall Spike",
+      speedLabel: "FAST",
+      speedMult: 1.35,
+      freq: 0.31,
+      amp: 11,
+      color: "#ff3366",
+      breachDamage: 12,
+      energyReward: 10,
+      score: 220,
+      targets: [3, 1]
+    }
+  ];
+
+  function selectPatternForChallenge(lvl) {
+    if (lvl.singleChannelOnly) {
+      return RIPPLE_PATTERNS[Math.min(state.challengeIndex, RIPPLE_PATTERNS.length - 1)];
+    }
+    return RIPPLE_PATTERNS[(state.challengeIndex + state.currentLevelIndex) % RIPPLE_PATTERNS.length];
+  }
+
+  function spawnCancellationParticles(x, y, color) {
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 65 + Math.random() * 75;
+      state.cancelParticles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        color: i % 2 === 0 ? "#2be4b8" : color,
+        life: 0.65
       });
+    }
+  }
+
+  function updateRipples(dt, lvl) {
+    // Pre-spawn warning before a new ripple challenge enters
+    if (state.incomingWarning) {
+      state.incomingWarning.timer -= dt;
+      if (state.incomingWarning.timer <= 0) {
+        const pattern = state.incomingWarning.pattern;
+        const targetChannel = state.incomingWarning.channel;
+        state.incomingWarning = null;
+        state.ripples.push({
+          x: WORLD_WIDTH + 18,
+          y: 474 + (Math.random() * 14 - 7),
+          targetX: targetChannel.x,
+          channelLabel: lvl.singleChannelOnly ? "Narrow Channel" : targetChannel.label,
+          speed: lvl.rippleSpeed * pattern.speedMult,
+          radius: 15,
+          pattern,
+          cancelled: false
+        });
+      }
+    } else if (state.ripples.length < (lvl.singleChannelOnly ? 1 : 2)) {
+      state.rippleSpawnTimer -= dt;
+      if (state.rippleSpawnTimer <= 0) {
+        state.rippleSpawnTimer = lvl.rippleSpawnInterval;
+        const pattern = selectPatternForChallenge(lvl);
+        const channel = lvl.singleChannelOnly
+          ? COASTAL_CHANNELS[0]
+          : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
+
+        // Update required wave-splitter target notches for this ripple pattern
+        state.nodes[0].targetPhase = pattern.targets[0];
+        state.nodes[1].targetPhase = pattern.targets[1];
+        updateAlignment();
+
+        state.incomingWarning = {
+          pattern,
+          channel,
+          timer: 1.3
+        };
+      }
     }
 
     // Fire constructive cancellation pulse when interferometer is aligned (100%)
@@ -773,20 +881,25 @@
       if (dist < 18) {
         ripple.cancelled = true;
         state.ripplesCancelled += 1;
+        state.challengeIndex += 1;
+        const pattern = ripple.pattern;
         const resBoost = lvl.singleChannelOnly ? 34 : 15;
-        const reward = lvl.rippleReward || 6.0;
+        const reward = pattern ? pattern.energyReward : lvl.rippleReward || 6.0;
+        const pts = pattern ? pattern.score : 100;
         const prevEnergy = state.energy;
         state.resonance = Math.min(100, state.resonance + resBoost);
         state.energy = Math.min(100, state.energy + reward);
         state.energyRecovered += Math.max(0, state.energy - prevEnergy);
+        state.score += pts;
         state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
         state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
+        spawnCancellationParticles(ripple.x, ripple.y, pattern ? pattern.color : "#38f2ff");
         addFloatingText(
           ripple.x,
           ripple.y - 24,
           lvl.singleChannelOnly
-            ? `Challenge ${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget} Cleared! (+${reward}%)`
-            : `Ripple Cancelled! (+${reward}%)`,
+            ? `Challenge ${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget} (+${pts} pts)`
+            : `${pattern ? pattern.name : "Ripple"} Cancelled! (+${pts})`,
           "#2be4b8"
         );
         state.cancelPulses.splice(i, 1);
@@ -807,10 +920,12 @@
       r.x -= r.speed * dt;
       if (r.x <= r.targetX) {
         // Destructive ripple breached the coastal channel!
-        state.energy = Math.max(0, state.energy - 10);
+        const dmg = r.pattern ? r.pattern.breachDamage : 10;
+        state.challengeIndex += 1;
+        state.energy = Math.max(0, state.energy - dmg);
         state.resonance = Math.max(0, state.resonance - 6);
         state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
-        addFloatingText(r.targetX, r.y - 26, `${r.channelLabel} Breach! -10%`, "#ff5c77");
+        addFloatingText(r.targetX, r.y - 26, `${r.channelLabel} Breach! -${dmg}%`, "#ff5c77");
         state.ripples.splice(i, 1);
       }
     }
@@ -912,6 +1027,14 @@
       ripplesBadgeEl.textContent = `${state.ripplesCancelled} / ${lvl.ripplesTarget}`;
       ripplesBadgeEl.style.color =
         state.ripplesCancelled >= lvl.ripplesTarget ? "#2be4b8" : "#38f2ff";
+    }
+
+    if (scoreBadgeEl) {
+      scoreBadgeEl.textContent = `${state.score}`;
+    }
+
+    if (challengeBadgeEl) {
+      challengeBadgeEl.textContent = `CHALLENGE ${state.challengeIndex + 1}`;
     }
   }
 
@@ -1625,24 +1748,80 @@
 
   function drawRipplesAndPulses() {
     ctx.save();
+
+    // Phase 6: Pre-spawn warning indicator before a new ripple challenge enters
+    if (state.mode === "playing" && state.incomingWarning) {
+      const warn = state.incomingWarning;
+      const p = warn.pattern;
+      const blink = 0.55 + 0.45 * Math.sin(state.time * 14);
+
+      // Warning pill below challenge progress
+      ctx.fillStyle = "rgba(18, 12, 24, 0.85)";
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = blink;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(WORLD_WIDTH / 2 - 175, 48, 350, 26, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.font = "700 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = p.color;
+      ctx.fillText(
+        `INCOMING: ${p.name.toUpperCase()} (${p.speedLabel}) • ALIGN A:${p.targets[0] + 1} B:${p.targets[1] + 1}`,
+        WORLD_WIDTH / 2,
+        65
+      );
+
+      // Right-edge incoming beacon marker
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = blink;
+      ctx.beginPath();
+      ctx.arc(WORLD_WIDTH - 18, 474, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
     // Destructive ripples moving toward coastal channels
     for (const r of state.ripples) {
+      const p = r.pattern || { color: "#ff5c77", freq: 0.14, amp: 8, speedLabel: "MED", name: "Ripple" };
       const ring = r.radius + Math.sin(state.time * 8) * 2.5;
-      const grad = ctx.createRadialGradient(r.x, r.y, 2, r.x, r.y, ring + 8);
-      grad.addColorStop(0, "rgba(255, 92, 119, 0.9)");
-      grad.addColorStop(0.6, "rgba(255, 92, 119, 0.35)");
+      const grad = ctx.createRadialGradient(r.x, r.y, 2, r.x, r.y, ring + 10);
+      grad.addColorStop(0, p.color);
+      grad.addColorStop(0.6, "rgba(255, 92, 119, 0.28)");
       grad.addColorStop(1, "rgba(255, 92, 119, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(r.x, r.y, ring + 8, 0, Math.PI * 2);
+      ctx.arc(r.x, r.y, ring + 10, 0, Math.PI * 2);
       ctx.fill();
 
-      // Jagged destructive wavefront arc
-      ctx.strokeStyle = "#ff5c77";
+      // Pattern-specific wave frequency & interference arc
+      ctx.strokeStyle = p.color;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(r.x, r.y, ring, Math.PI * 0.65, Math.PI * 1.35);
+      for (let dy = -18; dy <= 18; dy += 3) {
+        const waveX = r.x - Math.cos((dy / 18) * (Math.PI / 2)) * 10 + Math.sin(dy * p.freq + state.time * 12) * (p.amp * 0.45);
+        if (dy === -18) ctx.moveTo(waveX, r.y + dy);
+        else ctx.lineTo(waveX, r.y + dy);
+      }
       ctx.stroke();
+
+      // Secondary harmonic arc for Harmonic Crosswave & Squall Spike
+      if (p.id !== "tidal") {
+        ctx.strokeStyle = "rgba(255, 220, 140, 0.75)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, ring + 4, Math.PI * 0.7, Math.PI * 1.3);
+        ctx.stroke();
+      }
+
+      // Pattern tag above ripple
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = p.color;
+      ctx.fillText(`${p.speedLabel} • ${p.name.split(" ")[0].toUpperCase()}`, r.x, r.y - 24);
     }
 
     // Constructive wave-cancelling pulses
@@ -1663,6 +1842,15 @@
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Phase 6: Cancellation spark particles
+    for (const pt of state.cancelParticles) {
+      ctx.globalAlpha = Math.max(0, Math.min(1, pt.life / 0.65));
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
