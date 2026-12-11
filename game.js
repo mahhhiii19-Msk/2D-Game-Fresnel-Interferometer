@@ -523,15 +523,19 @@
     state.score += effBonus;
 
     winTitleEl.textContent = lvl.hasGuardian
-      ? "FINAL BEACON GUARDIAN VANQUISHED!"
+      ? "Beacon Prism Interferometer — Final Victory!"
       : state.currentLevelIndex === LEVELS.length - 1
         ? "FINAL BEACON ACTIVATED!"
         : `Level ${lvl.id} Stabilized!`;
     winMessageEl.textContent = lvl.hasGuardian
-      ? `All 3 Guardian Stages conquered! Final Score: ${state.score} (+${effBonus} Efficiency). The coastal beacon network shines at full power.`
+      ? `Energy Guardian defeated across all 3 showdown stages! Final Score: ${state.score} (+${effBonus} Efficiency). The coastal beacon shines at full power.`
       : state.currentLevelIndex < LEVELS.length - 1
         ? `${lvl.name} locked! Score: ${state.score} (+${effBonus} Efficiency) • Cancelled ${state.ripplesCancelled} ripples.`
         : `All coastal beacons synchronized! Final Score: ${state.score} (+${effBonus} Efficiency).`;
+
+    playTone(523.25, 0.14, "sine", 0.08);
+    setTimeout(() => playTone(659.25, 0.14, "sine", 0.08), 110);
+    setTimeout(() => playTone(783.99, 0.22, "triangle", 0.09), 220);
 
     if (resourceSummaryEl) {
       resourceSummaryEl.innerHTML = `
@@ -565,6 +569,7 @@
     loseMessageEl.textContent =
       customMessage ||
       `Prism Energy depleted on ${lvl.name}. Tune both wave-splitters quickly to sustain resonance.`;
+    playTone(185, 0.28, "sawtooth", 0.06);
     showOverlay(loseOverlay);
   }
 
@@ -588,6 +593,30 @@
   // --------------------------------------------------------------------------
   // 6. Interferometer Tuning & Alignment Math
   // --------------------------------------------------------------------------
+  // Phase 19: Lightweight Web Audio synth feedback (safe, zero-dependency)
+  let audioCtx = null;
+  function playTone(freq, duration = 0.1, type = "sine", volume = 0.06) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
+
   function setControlAction(text, isErr) {
     state.lastControlAction = { text, err: Boolean(isErr) };
   }
@@ -639,10 +668,12 @@
     if (isMatched) {
       addEnergy(1.5, `-${lvl.shiftCost}% / +1.5% Lock`);
       setControlAction(`${node.label} Aligned (Pos ${node.phase + 1}/4)`, false);
+      playTone(587.33, 0.1, "sine", 0.06);
     } else {
       state.wastedShifts += 1;
       logResourceEvent(`-${lvl.shiftCost}% Offset`);
       setControlAction(`${node.label} Offset (Pos ${node.phase + 1}/4)`, true);
+      playTone(349.23, 0.08, "triangle", 0.045);
     }
 
     const posNum = node.phase + 1;
@@ -1390,12 +1421,19 @@
         const pattern = state.incomingWarning.pattern;
         const targetChannel = state.incomingWarning.channel;
         state.incomingWarning = null;
+        const stageSpeedMult = lvl.hasGuardian
+          ? state.guardianStage === 1
+            ? 0.85
+            : state.guardianStage === 2
+              ? 1.0
+              : 1.15
+          : 1;
         state.ripples.push({
           x: WORLD_WIDTH + 18,
           y: 474 + (Math.random() * 14 - 7),
           targetX: targetChannel.x,
           channelLabel: lvl.singleChannelOnly ? "Narrow Channel" : targetChannel.label,
-          speed: lvl.rippleSpeed * pattern.speedMult,
+          speed: lvl.rippleSpeed * pattern.speedMult * stageSpeedMult,
           radius: 15,
           pattern,
           cancelled: false
@@ -1468,6 +1506,7 @@
         state.score += pts;
         state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
         state.networkSyncWave = 1.0;
+        playTone(784, 0.12, "sine", 0.065);
         state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
         spawnCancellationParticles(ripple.x, ripple.y, pattern ? pattern.color : "#38f2ff");
 
