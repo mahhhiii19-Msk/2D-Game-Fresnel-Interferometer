@@ -41,6 +41,10 @@
   const chkRipplesEl = document.getElementById("chkRipples");
   const chkResonanceEl = document.getElementById("chkResonance");
   const panelActionLogEl = document.getElementById("panelActionLog");
+  const finalArenaHudEl = document.getElementById("finalArenaHud");
+  const finalStageTextEl = document.getElementById("finalStageText");
+  const finalStabilityTextEl = document.getElementById("finalStabilityText");
+  const finalShieldTextEl = document.getElementById("finalShieldText");
 
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
@@ -1736,6 +1740,30 @@
       panelActionLogEl.textContent = state.lastControlAction.text;
       panelActionLogEl.classList.toggle("err", state.lastControlAction.err);
     }
+
+    // 6. Phase 18: Dedicated Final Challenge HUD (Level 5)
+    if (finalArenaHudEl) {
+      finalArenaHudEl.classList.toggle("hidden", !lvl.hasGuardian);
+      if (lvl.hasGuardian) {
+        const stageTitles = [
+          "1/3 • Align Central Prism",
+          "2/3 • Sync Wave-Splitters",
+          "3/3 • Cancel Storm Ripples"
+        ];
+        const stability = Math.round(
+          state.resonance * 0.5 + (100 - state.guardianShield) * 0.5
+        );
+        if (finalStageTextEl) {
+          finalStageTextEl.textContent = stageTitles[state.guardianStage - 1] || "FINAL";
+        }
+        if (finalStabilityTextEl) {
+          finalStabilityTextEl.textContent = `${stability}%`;
+        }
+        if (finalShieldTextEl) {
+          finalShieldTextEl.textContent = `${state.guardianShield}%`;
+        }
+      }
+    }
   }
 
   if (panelNodesListEl) {
@@ -2389,11 +2417,37 @@
     if (!lvl.hasGuardian) return;
 
     ctx.save();
-    // Arena boundary pylons & subtle energy barrier framing the final challenge
+    // Arena boundary pylons & glowing prism connections around the arena
     const pulse = 0.35 + 0.2 * Math.sin(state.time * 3);
-    ctx.strokeStyle = `rgba(199, 125, 255, ${pulse.toFixed(2)})`;
+    ctx.strokeStyle =
+      state.guardianStageFlash > 0
+        ? "rgba(255, 184, 77, 0.85)"
+        : `rgba(199, 125, 255, ${pulse.toFixed(2)})`;
     ctx.lineWidth = 2;
     ctx.strokeRect(16, 12, WORLD_WIDTH - 32, WORLD_HEIGHT - 24);
+
+    // Glowing prism perimeter conduits linking corner pylons to the Giant Central Beacon
+    const corners = [
+      { x: 26, y: 20 },
+      { x: WORLD_WIDTH - 26, y: 20 },
+      { x: 26, y: 440 },
+      { x: WORLD_WIDTH - 26, y: 440 }
+    ];
+    ctx.strokeStyle =
+      state.alignment === 100 ? "rgba(43, 228, 184, 0.28)" : "rgba(56, 242, 255, 0.16)";
+    ctx.lineWidth = 1.4;
+    for (const c of corners) {
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(578, 165);
+      ctx.stroke();
+
+      // Corner prism pylon crystal
+      ctx.fillStyle = "#38f2ff";
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -2426,16 +2480,35 @@
     }
 
     if (state.guardianShield > 0) {
-      // Swirling dark-energy guardian aura around the Final Beacon
+      // Swirling dark-energy guardian aura & spectral wings around the Final Beacon
       const auraR = 68 + Math.sin(state.time * 3.5) * 6;
       const grad = ctx.createRadialGradient(gx, gy, 18, gx, gy, auraR);
-      grad.addColorStop(0, "rgba(18, 6, 36, 0.72)");
-      grad.addColorStop(0.65, "rgba(157, 78, 221, 0.35)");
+      grad.addColorStop(0, "rgba(18, 6, 36, 0.78)");
+      grad.addColorStop(0.65, "rgba(157, 78, 221, 0.38)");
       grad.addColorStop(1, "rgba(255, 56, 100, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(gx, gy, auraR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Spectral wings / cloak arcs
+      const wingSpan = 58 + Math.sin(state.time * 4) * 6;
+      ctx.fillStyle = "rgba(35, 10, 58, 0.72)";
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 28);
+      ctx.quadraticCurveTo(gx - wingSpan, gy - 14, gx - wingSpan * 0.75, gy + 26);
+      ctx.lineTo(gx, gy + 10);
+      ctx.lineTo(gx + wingSpan * 0.75, gy + 26);
+      ctx.quadraticCurveTo(gx + wingSpan, gy - 14, gx, gy - 28);
+      ctx.closePath();
+      ctx.fill();
+
+      // Counter-rotating dark-prism rune ring
+      ctx.strokeStyle = "rgba(255, 92, 119, 0.45)";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 62, 22, -state.time * 0.8, 0, Math.PI * 2);
+      ctx.stroke();
 
       // Orbiting shadow tendrils
       for (let i = 0; i < 4; i++) {
