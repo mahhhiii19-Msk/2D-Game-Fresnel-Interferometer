@@ -127,11 +127,44 @@
   ];
 
   // Pre-generate decorative background stars
-  const STARS = Array.from({ length: 65 }, (_, i) => ({
+  const STARS = Array.from({ length: 85 }, (_, i) => ({
     x: ((i * 173) % (WORLD_WIDTH - 40)) + 20,
-    y: ((i * 97) % 240) + 18,
-    size: (i % 3 === 0 ? 2 : 1.2),
-    twinkleOffset: i * 0.7
+    y: ((i * 97) % 260) + 14,
+    size: i % 4 === 0 ? 2.2 : i % 2 === 0 ? 1.5 : 1.1,
+    twinkleOffset: i * 0.7,
+    hue: i % 5 === 0 ? "180, 245, 255" : "220, 242, 255"
+  }));
+
+  // Phase 2: Drifting night clouds
+  const CLOUDS = Array.from({ length: 7 }, (_, i) => ({
+    x: (i * 185) % (WORLD_WIDTH + 160),
+    y: 52 + (i % 4) * 38,
+    w: 130 + (i % 3) * 48,
+    h: 26 + (i % 2) * 10,
+    speed: 7 + (i % 3) * 3.5,
+    alpha: 0.09 + (i % 3) * 0.03
+  }));
+
+  // Phase 2: Atmospheric glowing prism/coastal motes
+  const ATMOSPHERIC_MOTES = Array.from({ length: 34 }, (_, i) => ({
+    x: (i * 93) % WORLD_WIDTH,
+    y: 130 + ((i * 67) % 310),
+    radius: 1.2 + (i % 3) * 0.7,
+    driftX: 8 + (i % 4) * 4,
+    bobSpeed: 1.1 + (i % 5) * 0.3,
+    phase: i * 0.85,
+    isAmber: i % 4 === 0
+  }));
+
+  // Phase 2: Animated sea spray droplets near wave crests & rocky bases
+  const SEA_SPRAY = Array.from({ length: 28 }, (_, i) => ({
+    x: 200 + ((i * 33) % (WORLD_WIDTH - 240)),
+    y: 465 + (i % 18),
+    vy: -22 - (i % 5) * 8,
+    vx: 10 + (i % 4) * 5,
+    life: (i * 0.17) % 1.4,
+    maxLife: 1.1 + (i % 4) * 0.25,
+    size: 1.4 + (i % 3) * 0.6
   }));
 
   // Pre-generate rain drops for storm levels
@@ -460,8 +493,35 @@
   function update(dt) {
     state.time += dt;
 
-    // Update storm raindrops
+    // Phase 2: Update drifting clouds, atmospheric motes, and sea spray
+    for (const cloud of CLOUDS) {
+      cloud.x += cloud.speed * dt;
+      if (cloud.x - cloud.w > WORLD_WIDTH + 60) {
+        cloud.x = -cloud.w - 40;
+      }
+    }
+
+    for (const mote of ATMOSPHERIC_MOTES) {
+      mote.x += mote.driftX * dt;
+      if (mote.x > WORLD_WIDTH + 15) mote.x = -15;
+    }
+
     const lvl = LEVELS[state.currentLevelIndex];
+    const spraySpeedScale = 1 + lvl.stormIntensity * 0.6;
+    for (const drop of SEA_SPRAY) {
+      drop.life += dt * spraySpeedScale;
+      drop.x += drop.vx * dt;
+      drop.y += drop.vy * dt;
+      drop.vy += 38 * dt; // subtle gravity arc
+      if (drop.life >= drop.maxLife) {
+        drop.life = 0;
+        drop.x = (drop.x + 137) % (WORLD_WIDTH - 120) + 60;
+        drop.y = 468 + (Math.sin(drop.x * 0.02 + state.time * 2) * 6);
+        drop.vy = -24 - ((drop.x % 5) * 6);
+      }
+    }
+
+    // Update storm raindrops
     if (lvl.stormIntensity > 0) {
       for (const drop of RAINDROPS) {
         drop.x -= drop.speed * 0.28 * dt;
@@ -647,8 +707,20 @@
     const starVis = Math.max(0.25, 1 - lvl.fogIntensity * 0.7);
     for (const s of STARS) {
       const alpha = (0.4 + 0.45 * Math.sin(state.time * 1.8 + s.twinkleOffset)) * starVis;
-      ctx.fillStyle = `rgba(215, 242, 255, ${alpha.toFixed(2)})`;
+      ctx.fillStyle = `rgba(${s.hue}, ${alpha.toFixed(2)})`;
       ctx.fillRect(s.x, s.y, s.size, s.size);
+    }
+
+    // Phase 2: Drifting coastal night clouds
+    for (const cloud of CLOUDS) {
+      ctx.save();
+      ctx.fillStyle = `rgba(130, 180, 220, ${cloud.alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(cloud.x, cloud.y, cloud.w * 0.5, cloud.h * 0.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cloud.x - cloud.w * 0.28, cloud.y + 4, cloud.w * 0.34, cloud.h * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(cloud.x + cloud.w * 0.28, cloud.y + 5, cloud.w * 0.36, cloud.h * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -671,28 +743,50 @@
   function drawLighthouse(lvl) {
     const baseX = 95;
     const baseY = 405;
+    const lanternCenterX = baseX + 22;
+    const lanternCenterY = 168;
 
-    // Sweeping volumetric lighthouse beam behind tower top
-    const sweepAngle = Math.sin(state.time * 0.65) * 0.24 - 0.08;
+    // Phase 2: Rotating dual volumetric lighthouse beams (primary + faint counter-beam)
+    const sweepAngle = Math.sin(state.time * 0.62) * 0.26 - 0.06;
+    const beamStrength = Math.max(0.55, 1 - lvl.fogIntensity * 0.35);
     ctx.save();
-    ctx.translate(baseX + 22, 168);
+    ctx.translate(lanternCenterX, lanternCenterY);
     ctx.rotate(sweepAngle);
-    const beamGrad = ctx.createLinearGradient(0, 0, 880, 0);
-    beamGrad.addColorStop(0, "rgba(255, 210, 120, 0.42)");
-    beamGrad.addColorStop(0.5, "rgba(56, 242, 255, 0.14)");
+
+    // Primary forward Fresnel beam
+    const beamGrad = ctx.createLinearGradient(0, 0, 960, 0);
+    beamGrad.addColorStop(0, `rgba(255, 222, 140, ${(0.48 * beamStrength).toFixed(2)})`);
+    beamGrad.addColorStop(0.42, `rgba(56, 242, 255, ${(0.18 * beamStrength).toFixed(2)})`);
     beamGrad.addColorStop(1, "rgba(56, 242, 255, 0)");
     ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(920, -125);
-    ctx.lineTo(920, 125);
-    ctx.lineTo(0, 10);
+    ctx.moveTo(0, -11);
+    ctx.lineTo(960, -135);
+    ctx.lineTo(960, 135);
+    ctx.lineTo(0, 11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary soft rear counter-beam
+    const rearGrad = ctx.createLinearGradient(0, 0, -240, 0);
+    rearGrad.addColorStop(0, "rgba(255, 200, 110, 0.2)");
+    rearGrad.addColorStop(1, "rgba(255, 200, 110, 0)");
+    ctx.fillStyle = rearGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(-240, -55);
+    ctx.lineTo(-240, 55);
+    ctx.lineTo(0, 8);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    // Tower body (tapered)
-    ctx.fillStyle = "#192d44";
+    // Tower body (tapered stone masonry)
+    const towerGrad = ctx.createLinearGradient(baseX - 8, 0, baseX + 52, 0);
+    towerGrad.addColorStop(0, "#142437");
+    towerGrad.addColorStop(0.65, "#1f3752");
+    towerGrad.addColorStop(1, "#0f1c2b");
+    ctx.fillStyle = towerGrad;
     ctx.beginPath();
     ctx.moveTo(baseX - 8, baseY);
     ctx.lineTo(baseX + 52, baseY);
@@ -706,38 +800,80 @@
     ctx.fillRect(baseX + 1, 255, 42, 24);
     ctx.fillRect(baseX - 3, 325, 50, 26);
 
-    // Lantern room gallery
-    ctx.fillStyle = "#0e1d2e";
-    ctx.fillRect(baseX, 184, 44, 12);
+    // Subtle stone masonry seams
+    ctx.strokeStyle = "rgba(8, 17, 29, 0.45)";
+    ctx.lineWidth = 1;
+    for (let y = 215; y < baseY; y += 22) {
+      const inset = ((baseY - y) / (baseY - 195)) * 10;
+      ctx.beginPath();
+      ctx.moveTo(baseX - 6 + inset * 0.9, y);
+      ctx.lineTo(baseX + 50 - inset * 0.9, y);
+      ctx.stroke();
+    }
+
+    // Lit arched lighthouse windows
+    const windowYs = [230, 298, 368];
+    for (const wy of windowYs) {
+      ctx.fillStyle = "#0b1522";
+      ctx.beginPath();
+      ctx.roundRect(lanternCenterX - 4, wy, 8, 13, [4, 4, 1, 1]);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 198, 102, 0.85)";
+      ctx.fillRect(lanternCenterX - 2, wy + 3, 4, 8);
+    }
+
+    // Lantern room gallery & iron railing
+    ctx.fillStyle = "#0c1929";
+    ctx.fillRect(baseX - 3, 184, 50, 12);
+    ctx.strokeStyle = "#3a6289";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(baseX - 4, 178, 52, 6);
 
     // Glowing Fresnel Lantern Core
-    const lanternGlow = ctx.createRadialGradient(baseX + 22, 168, 4, baseX + 22, 168, 65);
-    lanternGlow.addColorStop(0, "rgba(255, 224, 130, 0.95)");
-    lanternGlow.addColorStop(0.4, "rgba(255, 184, 77, 0.35)");
+    const lanternGlow = ctx.createRadialGradient(lanternCenterX, lanternCenterY, 4, lanternCenterX, lanternCenterY, 74);
+    lanternGlow.addColorStop(0, "rgba(255, 232, 150, 0.98)");
+    lanternGlow.addColorStop(0.35, "rgba(255, 184, 77, 0.42)");
     lanternGlow.addColorStop(1, "rgba(255, 184, 77, 0)");
     ctx.fillStyle = lanternGlow;
     ctx.beginPath();
-    ctx.arc(baseX + 22, 168, 65, 0, Math.PI * 2);
+    ctx.arc(lanternCenterX, lanternCenterY, 74, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#ffe599";
     ctx.fillRect(baseX + 10, 152, 24, 30);
 
-    // Lighthouse cap
+    // Rotating Fresnel lens prism bars inside lantern glass
+    ctx.strokeStyle = "rgba(255, 145, 45, 0.7)";
+    ctx.lineWidth = 1.5;
+    const lensShift = Math.sin(state.time * 2.5) * 6;
+    ctx.beginPath();
+    ctx.moveTo(lanternCenterX + lensShift, 152);
+    ctx.lineTo(lanternCenterX + lensShift, 182);
+    ctx.stroke();
+
+    // Lighthouse cap & lightning spire
     ctx.fillStyle = "#122438";
     ctx.beginPath();
     ctx.moveTo(baseX + 4, 152);
     ctx.lineTo(baseX + 40, 152);
-    ctx.lineTo(baseX + 22, 130);
+    ctx.lineTo(lanternCenterX, 130);
     ctx.closePath();
     ctx.fill();
+
+    ctx.strokeStyle = "#6294c2";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(lanternCenterX, 130);
+    ctx.lineTo(lanternCenterX, 118);
+    ctx.stroke();
   }
 
   function drawOceanWaves(lvl) {
     const waveLayers = [
-      { baseY: 468, amp: 6, freq: 0.016, speed: 1.4, color: "rgba(12, 46, 78, 0.92)" },
-      { baseY: 492, amp: 8, freq: 0.021, speed: 2.0, color: "rgba(16, 68, 108, 0.88)" },
-      { baseY: 518, amp: 9, freq: 0.026, speed: 2.7, color: "rgba(22, 92, 138, 0.92)" }
+      { baseY: 458, amp: 5, freq: 0.014, speed: 1.1, color: "rgba(9, 36, 62, 0.94)", crest: "rgba(56, 242, 255, 0.1)" },
+      { baseY: 478, amp: 6.5, freq: 0.018, speed: 1.6, color: "rgba(13, 52, 86, 0.9)", crest: "rgba(56, 242, 255, 0.16)" },
+      { baseY: 500, amp: 8, freq: 0.022, speed: 2.1, color: "rgba(18, 72, 114, 0.88)", crest: "rgba(92, 248, 255, 0.22)" },
+      { baseY: 524, amp: 9.5, freq: 0.027, speed: 2.8, color: "rgba(24, 96, 142, 0.94)", crest: "rgba(160, 252, 255, 0.28)" }
     ];
 
     const stormBoost = 1 + lvl.stormIntensity * 0.7;
@@ -747,10 +883,11 @@
       ctx.beginPath();
       ctx.moveTo(0, WORLD_HEIGHT);
 
-      for (let x = 0; x <= WORLD_WIDTH; x += 16) {
+      for (let x = 0; x <= WORLD_WIDTH; x += 14) {
+        const secondary = Math.cos(x * layer.freq * 1.9 - state.time * layer.speed * 0.8) * (layer.amp * 0.3);
         const y =
           layer.baseY +
-          Math.sin(x * layer.freq + state.time * layer.speed) * layer.amp * stormBoost;
+          (Math.sin(x * layer.freq + state.time * layer.speed) * layer.amp + secondary) * stormBoost;
         ctx.lineTo(x, y);
       }
 
@@ -758,30 +895,79 @@
       ctx.closePath();
       ctx.fill();
 
-      // Subtle cyan crest highlight
-      ctx.strokeStyle = "rgba(56, 242, 255, 0.18)";
-      ctx.lineWidth = 1.5;
+      // Dynamic crest foam & cyan highlight
+      ctx.strokeStyle = layer.crest;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      for (let x = 0; x <= WORLD_WIDTH; x += 16) {
+      for (let x = 0; x <= WORLD_WIDTH; x += 14) {
+        const secondary = Math.cos(x * layer.freq * 1.9 - state.time * layer.speed * 0.8) * (layer.amp * 0.3);
         const y =
           layer.baseY +
-          Math.sin(x * layer.freq + state.time * layer.speed) * layer.amp * stormBoost;
+          (Math.sin(x * layer.freq + state.time * layer.speed) * layer.amp + secondary) * stormBoost;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
+
+    // Phase 2: Dynamic lighting & reflections on the ocean (Moon, Sweeping Beam, Prism Nodes)
+    drawOceanReflections();
+
+    // Phase 2: Animated sea spray droplets
+    ctx.save();
+    for (const drop of SEA_SPRAY) {
+      const alpha = (1 - drop.life / drop.maxLife) * 0.65;
+      ctx.fillStyle = `rgba(195, 245, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(drop.x, drop.y, drop.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawOceanReflections() {
+    ctx.save();
+    // Moon reflection column
+    for (let i = 0; i < 6; i++) {
+      const y = 468 + i * 14;
+      const w = 38 - i * 4 + Math.sin(state.time * 3 + i) * 6;
+      ctx.fillStyle = `rgba(195, 240, 255, ${(0.18 - i * 0.022).toFixed(3)})`;
+      ctx.fillRect(870 - w / 2 + Math.sin(state.time * 2 + i) * 5, y, w, 3);
+    }
+
+    // Sweeping lighthouse beam reflection on water
+    const beamWaterX = 480 + Math.sin(state.time * 0.62) * 260;
+    for (let i = 0; i < 5; i++) {
+      const y = 472 + i * 16;
+      const w = 75 - i * 8;
+      ctx.fillStyle = `rgba(255, 205, 115, ${(0.14 - i * 0.02).toFixed(3)})`;
+      ctx.fillRect(beamWaterX - w / 2 + Math.cos(state.time * 3.2 + i) * 7, y, w, 3);
+    }
+
+    // Glowing prism node reflections
+    for (const node of state.nodes) {
+      const matched = node.phase === node.targetPhase;
+      const col = matched ? "43, 228, 184" : "56, 242, 255";
+      for (let i = 0; i < 3; i++) {
+        const y = 476 + i * 15;
+        const w = 26 - i * 5 + Math.sin(state.time * 4 + i) * 3;
+        ctx.fillStyle = `rgba(${col}, ${(0.16 - i * 0.04).toFixed(3)})`;
+        ctx.fillRect(node.x - w / 2, y, w, 2.5);
+      }
+    }
+    ctx.restore();
   }
 
   function drawPlatforms() {
     for (const plat of PLATFORMS) {
       const grad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
       if (plat.type === "bridge") {
-        grad.addColorStop(0, "#1c3b57");
-        grad.addColorStop(1, "#0e2236");
+        grad.addColorStop(0, "#1f4261");
+        grad.addColorStop(1, "#0d2033");
       } else {
-        grad.addColorStop(0, "#1d3247");
-        grad.addColorStop(1, "#0a1624");
+        grad.addColorStop(0, "#21384f");
+        grad.addColorStop(0.5, "#132436");
+        grad.addColorStop(1, "#08121e");
       }
 
       ctx.fillStyle = grad;
@@ -789,8 +975,36 @@
       ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 8);
       ctx.fill();
 
+      // Phase 2: Coastal cliff strata & rocky facet highlights
+      if (plat.type !== "bridge") {
+        ctx.fillStyle = "rgba(56, 110, 145, 0.16)";
+        ctx.beginPath();
+        ctx.moveTo(plat.x + 12, plat.y + 18);
+        ctx.lineTo(plat.x + plat.w * 0.45, plat.y + 30);
+        ctx.lineTo(plat.x + plat.w * 0.72, plat.y + 16);
+        ctx.lineTo(plat.x + plat.w - 10, plat.y + 42);
+        ctx.lineTo(plat.x + plat.w - 10, plat.y + plat.h - 10);
+        ctx.lineTo(plat.x + 12, plat.y + plat.h - 10);
+        ctx.closePath();
+        ctx.fill();
+
+        // Wet coastal tide line near ocean surface
+        ctx.fillStyle = "rgba(4, 15, 28, 0.45)";
+        ctx.fillRect(plat.x, Math.max(plat.y + 10, 456), plat.w, plat.y + plat.h - Math.max(plat.y + 10, 456));
+      } else {
+        // Support struts under center prism platform
+        ctx.strokeStyle = "#1c3d5c";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(plat.x + 28, plat.y + plat.h);
+        ctx.lineTo(plat.x + 16, plat.y + plat.h + 70);
+        ctx.moveTo(plat.x + plat.w - 28, plat.y + plat.h);
+        ctx.lineTo(plat.x + plat.w - 16, plat.y + plat.h + 70);
+        ctx.stroke();
+      }
+
       // Top rim highlight (coastal moss / prism reflection)
-      ctx.fillStyle = plat.type === "bridge" ? "#38f2ff" : "#2b6f8a";
+      ctx.fillStyle = plat.type === "bridge" ? "#38f2ff" : "#3582a1";
       ctx.fillRect(plat.x + 6, plat.y, plat.w - 12, 4);
     }
   }
@@ -860,32 +1074,54 @@
 
   function drawPrismTower(x, y, color, label) {
     ctx.save();
-    // Base pedestal
+    // Base pedestal with glowing trim
     ctx.fillStyle = "#162b42";
     ctx.fillRect(x - 16, y + 18, 32, 54);
+    ctx.fillStyle = "rgba(56, 242, 255, 0.35)";
+    ctx.fillRect(x - 18, y + 18, 36, 3);
 
-    // Glowing diamond crystal
-    const glow = ctx.createRadialGradient(x, y, 2, x, y, 36);
+    // Phase 2: Pulsing orbital energy ring around prism assembly
+    const pulse = 24 + Math.sin(state.time * 3.2) * 2.5;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Glowing diamond crystal & inner facet
+    const glow = ctx.createRadialGradient(x, y, 2, x, y, 44);
     glow.addColorStop(0, color);
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(x, y, 36, 0, Math.PI * 2);
+    ctx.arc(x, y, 44, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(x, y - 18);
-    ctx.lineTo(x + 14, y);
-    ctx.lineTo(x, y + 18);
-    ctx.lineTo(x - 14, y);
+    ctx.moveTo(x, y - 20);
+    ctx.lineTo(x + 15, y);
+    ctx.lineTo(x, y + 20);
+    ctx.lineTo(x - 15, y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright crystal facet
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.beginPath();
+    ctx.moveTo(x, y - 12);
+    ctx.lineTo(x + 7, y);
+    ctx.lineTo(x, y + 12);
+    ctx.lineTo(x - 7, y);
     ctx.closePath();
     ctx.fill();
 
     ctx.font = "600 10px Segoe UI, sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = "#b9d8f2";
-    ctx.fillText(label, x, y - 26);
+    ctx.fillText(label, x, y - 28);
     ctx.restore();
   }
 
@@ -997,6 +1233,20 @@
   }
 
   function drawAtmosphere(lvl) {
+    // Phase 2: Drifting atmospheric prism & coastal motes
+    ctx.save();
+    for (const mote of ATMOSPHERIC_MOTES) {
+      const y = mote.y + Math.sin(state.time * mote.bobSpeed + mote.phase) * 8;
+      const alpha = 0.25 + 0.25 * Math.sin(state.time * 2 + mote.phase);
+      ctx.fillStyle = mote.isAmber
+        ? `rgba(255, 198, 102, ${alpha.toFixed(2)})`
+        : `rgba(86, 245, 255, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(mote.x, y, mote.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
     // Sea-fog overlay
     if (lvl.fogIntensity > 0) {
       const fogGrad = ctx.createLinearGradient(0, 260, 0, WORLD_HEIGHT);
