@@ -24,6 +24,7 @@
   const ripplesBadgeEl = document.getElementById("ripplesBadge");
   const scoreBadgeEl = document.getElementById("scoreBadge");
   const challengeBadgeEl = document.getElementById("challengeBadge");
+  const resourceHistoryBadgeEl = document.getElementById("resourceHistoryBadge");
   const resourceSummaryEl = document.getElementById("resourceSummary");
 
   const startBtn = document.getElementById("startBtn");
@@ -45,6 +46,7 @@
   // Logical canvas dimensions (matched to <canvas width="1120" height="560">)
   const WORLD_WIDTH = canvas.width;
   const WORLD_HEIGHT = canvas.height;
+  const MAX_ENERGY = 100;
 
   // --------------------------------------------------------------------------
   // 2. Five Level-Selection Configurations (Additive-ready for future phases)
@@ -248,8 +250,13 @@
     score: 0,
     cancelCooldown: 0,
     shiftCount: 0,
+    wastedShifts: 0,
     energySpentOnShifts: 0,
     energyRecovered: 0,
+    resourceHistory: [],
+    recoveryPoints: [],
+    recoverySpawnTimer: 5.0,
+    recoverySpawnsLeft: 0,
     feedbackFlash: { color: "", alpha: 0 },
 
     // Phase 7: Sea-fog refraction bands & 3-second trailing shadow hazard
@@ -342,8 +349,13 @@
     state.score = 0;
     state.cancelCooldown = 0;
     state.shiftCount = 0;
+    state.wastedShifts = 0;
     state.energySpentOnShifts = 0;
     state.energyRecovered = 0;
+    state.resourceHistory = ["Ready • Max 100%"];
+    state.recoveryPoints = [];
+    state.recoverySpawnTimer = 4.5;
+    state.recoverySpawnsLeft = safeIndex === 0 ? 1 : safeIndex === 1 ? 2 : 3;
     state.feedbackFlash = { color: "", alpha: 0 };
 
     // Phase 7 & 8: Reset 3 multi-speed fog bands & trailing shadow hazard
@@ -413,20 +425,35 @@
     loadLevel(state.currentLevelIndex, true);
   }
 
+  function computeEfficiency() {
+    return Math.max(
+      0,
+      Math.min(100, Math.round(65 + state.energy * 0.35 - state.wastedShifts * 6))
+    );
+  }
+
   function triggerWin() {
     state.mode = "won";
     const lvl = LEVELS[state.currentLevelIndex];
+    const efficiency = computeEfficiency();
+    const effBonus = efficiency * 4;
+    state.score += effBonus;
+
     winTitleEl.textContent = `Level ${lvl.id} Stabilized!`;
     winMessageEl.textContent =
       state.currentLevelIndex < LEVELS.length - 1
-        ? `${lvl.name} locked at 100% resonance! Score: ${state.score} • Cancelled ${state.ripplesCancelled} ripples.`
-        : `All coastal beacons are synchronized! Final Score: ${state.score} • Cancelled ${state.ripplesCancelled} ripples.`;
+        ? `${lvl.name} locked! Score: ${state.score} (+${effBonus} Efficiency) • Cancelled ${state.ripplesCancelled} ripples.`
+        : `All coastal beacons synchronized! Final Score: ${state.score} (+${effBonus} Efficiency).`;
 
     if (resourceSummaryEl) {
       resourceSummaryEl.innerHTML = `
         <div class="summary-stat">
           <span class="summary-stat-label">Remaining Energy</span>
-          <span class="summary-stat-value">${Math.ceil(state.energy)}%</span>
+          <span class="summary-stat-value">${Math.ceil(state.energy)}% / ${MAX_ENERGY}%</span>
+        </div>
+        <div class="summary-stat">
+          <span class="summary-stat-label">Efficiency</span>
+          <span class="summary-stat-value">${efficiency}% (+${effBonus} pts)</span>
         </div>
         <div class="summary-stat">
           <span class="summary-stat-label">Shifts Used</span>
@@ -473,6 +500,24 @@
   // --------------------------------------------------------------------------
   // 6. Interferometer Tuning & Alignment Math
   // --------------------------------------------------------------------------
+  function logResourceEvent(entry) {
+    state.resourceHistory.unshift(entry);
+    if (state.resourceHistory.length > 3) {
+      state.resourceHistory.length = 3;
+    }
+  }
+
+  function addEnergy(amount, reasonLabel) {
+    const before = state.energy;
+    state.energy = Math.min(MAX_ENERGY, state.energy + amount);
+    const gained = Math.max(0, state.energy - before);
+    state.energyRecovered += gained;
+    if (reasonLabel && gained > 0) {
+      logResourceEvent(reasonLabel);
+    }
+    return gained;
+  }
+
   function tuneNode(node, delta = 1) {
     if (state.mode !== "playing") return;
 
@@ -481,6 +526,7 @@
     // Phase 5: Prevent shifting if Prism Energy is insufficient
     if (state.energy < lvl.shiftCost) {
       state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
+      logResourceEvent("Blocked (Low Energy)");
       addFloatingText(node.x, node.y - 36, "Insufficient Energy!", "#ff5c77");
       updateHUD();
       return;
@@ -497,12 +543,19 @@
     const isMatched = node.phase === node.targetPhase;
     node.syncTimer = isMatched && lvl.syncWindow > 0 ? lvl.syncWindow : 0;
 
+    if (isMatched) {
+      addEnergy(1.5, `-${lvl.shiftCost}% / +1.5% Lock`);
+    } else {
+      state.wastedShifts += 1;
+      logResourceEvent(`-${lvl.shiftCost}% Offset`);
+    }
+
     const posNum = node.phase + 1;
     addFloatingText(
       node.x,
       node.y - 36,
       isMatched
-        ? `${node.label} Pos ${posNum}/4 ALIGNED (-${lvl.shiftCost}%)`
+        ? `${node.label} Pos ${posNum}/4 ALIGNED (-${lvl.shiftCost}% +1.5%)`
         : `${node.label} Pos ${posNum}/4 (-${lvl.shiftCost}%)`,
       isMatched ? "#2be4b8" : "#38f2ff"
     );
@@ -511,9 +564,7 @@
       state.feedbackFlash = { color: "#2be4b8", alpha: 0.22 };
       if (lvl.syncWindow > 0) {
         state.syncSuccessAnim = 1.0;
-        const prevE = state.energy;
-        state.energy = Math.min(100, state.energy + 4);
-        state.energyRecovered += Math.max(0, state.energy - prevE);
+        addEnergy(4, "+4% Sync Lock");
         state.score += 75;
         addFloatingText(WORLD_WIDTH / 2, 110, "PRISM SYNC LOCK! (+4% Energy)", "#2be4b8");
       }
@@ -805,11 +856,59 @@
 
     state.levelTime += dt;
     updatePlayer(dt);
+    updateRecoveryPoints(dt, lvl);
     updateSynchronization(dt, lvl);
     updateFogAndShadow(dt, lvl);
     updateRipples(dt, lvl);
     updateResources(dt, lvl);
     updateHUD();
+  }
+
+  // Phase 12: Timed Coastal Prism Energy Recovery Cells
+  const RECOVERY_SPOTS = [
+    { x: 145, y: 375 },
+    { x: 375, y: 415 },
+    { x: 578, y: 335 },
+    { x: 775, y: 400 },
+    { x: 965, y: 355 }
+  ];
+
+  function updateRecoveryPoints(dt, lvl) {
+    if (state.recoverySpawnsLeft > 0 && state.recoveryPoints.length === 0) {
+      state.recoverySpawnTimer -= dt;
+      if (state.recoverySpawnTimer <= 0) {
+        state.recoverySpawnsLeft -= 1;
+        state.recoverySpawnTimer = 7.5;
+        const px = state.player.x + state.player.w / 2;
+        const candidates = RECOVERY_SPOTS.filter((s) => Math.abs(s.x - px) > 95);
+        const spot = candidates[Math.floor(Math.random() * candidates.length)] || RECOVERY_SPOTS[2];
+        state.recoveryPoints.push({
+          x: spot.x,
+          y: spot.y,
+          life: 6.5,
+          maxLife: 6.5
+        });
+      }
+    }
+
+    const px = state.player.x + state.player.w / 2;
+    const py = state.player.y + state.player.h / 2;
+    for (let i = state.recoveryPoints.length - 1; i >= 0; i--) {
+      const orb = state.recoveryPoints[i];
+      orb.life -= dt;
+      if (orb.life <= 0) {
+        state.recoveryPoints.splice(i, 1);
+        continue;
+      }
+
+      if (Math.hypot(px - orb.x, py - orb.y) < 30) {
+        const gained = addEnergy(12, "+12% Energy Cell");
+        state.score += 50;
+        state.feedbackFlash = { color: "#38f2ff", alpha: 0.2 };
+        addFloatingText(orb.x, orb.y - 24, `+${Math.round(gained)}% Energy Cell!`, "#38f2ff");
+        state.recoveryPoints.splice(i, 1);
+      }
+    }
   }
 
   function updateSynchronization(dt, lvl) {
@@ -1147,10 +1246,8 @@
         const resBoost = lvl.singleChannelOnly ? 34 : 15;
         const reward = pattern ? pattern.energyReward : lvl.rippleReward || 6.0;
         const pts = pattern ? pattern.score : 100;
-        const prevEnergy = state.energy;
         state.resonance = Math.min(100, state.resonance + resBoost);
-        state.energy = Math.min(100, state.energy + reward);
-        state.energyRecovered += Math.max(0, state.energy - prevEnergy);
+        addEnergy(reward, `+${reward}% Ripple`);
         state.score += pts;
         state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
         state.networkSyncWave = 1.0;
@@ -1185,6 +1282,7 @@
         const dmg = r.pattern ? r.pattern.breachDamage : 10;
         state.challengeIndex += 1;
         state.energy = Math.max(0, state.energy - dmg);
+        logResourceEvent(`-${dmg}% Breach`);
         state.resonance = Math.max(0, state.resonance - 6);
         state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
         addFloatingText(r.targetX, r.y - 26, `${r.channelLabel} Breach! -${dmg}%`, "#ff5c77");
@@ -1298,6 +1396,10 @@
     if (challengeBadgeEl) {
       challengeBadgeEl.textContent = `CHALLENGE ${state.challengeIndex + 1}`;
     }
+
+    if (resourceHistoryBadgeEl && state.resourceHistory.length > 0) {
+      resourceHistoryBadgeEl.textContent = state.resourceHistory.join(" • ");
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -1315,6 +1417,7 @@
     drawInterferometerBeams();
     drawEmitterAndReceiver();
     drawWaveSplitterNodes();
+    drawRecoveryPoints();
     drawRipplesAndPulses();
     drawPlayer();
     drawAtmosphere(lvl);
@@ -2271,6 +2374,47 @@
     ctx.fill();
     ctx.stroke();
 
+    ctx.restore();
+  }
+
+  function drawRecoveryPoints() {
+    if (state.recoveryPoints.length === 0) return;
+
+    ctx.save();
+    for (const orb of state.recoveryPoints) {
+      const bob = Math.sin(state.time * 4) * 4;
+      const ratio = Math.max(0, orb.life / orb.maxLife);
+
+      // Outer countdown ring
+      ctx.strokeStyle = ratio > 0.35 ? "#38f2ff" : "#ffb84d";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y + bob, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+      ctx.stroke();
+
+      // Glowing prism energy cell core
+      const glow = ctx.createRadialGradient(orb.x, orb.y + bob, 2, orb.x, orb.y + bob, 20);
+      glow.addColorStop(0, "rgba(56, 242, 255, 0.95)");
+      glow.addColorStop(1, "rgba(56, 242, 255, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y + bob, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#e6ffff";
+      ctx.beginPath();
+      ctx.moveTo(orb.x, orb.y + bob - 8);
+      ctx.lineTo(orb.x + 7, orb.y + bob);
+      ctx.lineTo(orb.x, orb.y + bob + 8);
+      ctx.lineTo(orb.x - 7, orb.y + bob);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#8be9fd";
+      ctx.fillText("+12% CELL", orb.x, orb.y + bob - 20);
+    }
     ctx.restore();
   }
 
