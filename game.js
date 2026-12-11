@@ -127,19 +127,30 @@
     {
       id: 4,
       name: "Storm Channel",
-      description: "Gale winds and squalls destabilize prism alignment.",
-      energyDrain: 5.0,
-      misalignPenalty: 3.8,
+      description: "Severe coastal storm, lightning interference, and 3 narrow channels.",
+      theme: "storm",
+      energyDrain: 3.8,
+      misalignPenalty: 3.0,
+      energyRecovery: 4.2,
+      rippleReward: 6.5,
       chargeRate: 14,
-      fogIntensity: 0.35,
-      stormIntensity: 0.65,
-      nodeTargets: [2, 2],
-      nodeStart: [0, 3],
-      driftInterval: 8.5,
-      ripplesTarget: 6,
-      rippleSpawnInterval: 3.2,
-      rippleSpeed: 92,
-      shiftCost: 3.5
+      fogIntensity: 0.38,
+      stormIntensity: 0.78,
+      hasFogBands: true,
+      shadowHazard: true,
+      hasLightning: true,
+      hasStormInterference: true,
+      singleChannelOnly: false,
+      channelCount: 3,
+      nodeCount: 4,
+      nodeTargets: [2, 0, 3, 1],
+      nodeStart: [0, 3, 1, 2],
+      driftInterval: 9.0,
+      ripplesTarget: 5,
+      rippleSpawnInterval: 2.9,
+      rippleSpeed: 96,
+      shiftCost: 4.0,
+      syncWindow: 4.4
     },
     {
       id: 5,
@@ -271,6 +282,11 @@
     networkSyncWave: 0,
     syncSuccessAnim: 0,
     syncProgress: 0,
+    lightningTimer: 4.5,
+    lightningFlash: 0,
+    lightningX: 600,
+    stormInterference: 0,
+    stormSurgeTimer: 9.5,
 
     player: {
       x: 340,
@@ -401,6 +417,11 @@
     state.networkSyncWave = 0;
     state.syncSuccessAnim = 0;
     state.syncProgress = 0;
+    state.lightningTimer = 4.2;
+    state.lightningFlash = 0;
+    state.lightningX = 620;
+    state.stormInterference = 0;
+    state.stormSurgeTimer = 9.5;
 
     updateAlignment();
     updateHUD();
@@ -858,10 +879,49 @@
     updatePlayer(dt);
     updateRecoveryPoints(dt, lvl);
     updateSynchronization(dt, lvl);
+    updateStormAndLightning(dt, lvl);
     updateFogAndShadow(dt, lvl);
     updateRipples(dt, lvl);
     updateResources(dt, lvl);
     updateHUD();
+  }
+
+  function updateStormAndLightning(dt, lvl) {
+    if (state.lightningFlash > 0) {
+      state.lightningFlash = Math.max(0, state.lightningFlash - dt * 2.8);
+    }
+    if (state.stormInterference > 0) {
+      state.stormInterference = Math.max(0, state.stormInterference - dt);
+    }
+
+    if (lvl.hasLightning) {
+      state.lightningTimer -= dt;
+      if (state.lightningTimer <= 0) {
+        state.lightningTimer = 3.5 + Math.random() * 4.0;
+        state.lightningFlash = 0.85;
+        state.lightningX = 180 + Math.random() * 760;
+      }
+    }
+
+    if (lvl.hasStormInterference) {
+      state.stormSurgeTimer -= dt;
+      if (state.stormSurgeTimer <= 0) {
+        state.stormSurgeTimer = 9.5;
+        state.stormInterference = 2.4;
+        state.lightningFlash = Math.max(state.lightningFlash, 0.65);
+        state.feedbackFlash = { color: "#ffb84d", alpha: 0.28 };
+        // Temporarily shift one node's phase to simulate storm wave-path disruption
+        const targetNode = state.nodes[Math.floor(Math.random() * state.nodes.length)];
+        targetNode.phase = (targetNode.phase + 1) % 4;
+        updateAlignment();
+        addFloatingText(
+          WORLD_WIDTH / 2,
+          98,
+          `⚡ STORM INTERFERENCE! ${targetNode.label} Shifted`,
+          "#ffb84d"
+        );
+      }
+    }
   }
 
   // Phase 12: Timed Coastal Prism Energy Recovery Cells
@@ -1087,8 +1147,15 @@
   // Narrow coastal channels vulnerable to destructive ripples
   const COASTAL_CHANNELS = [
     { id: "α", x: 472, y: 474, label: "Channel α" },
-    { id: "β", x: 880, y: 474, label: "Channel β" }
+    { id: "β", x: 880, y: 474, label: "Channel β" },
+    { id: "γ", x: 274, y: 474, label: "Channel γ" }
   ];
+
+  function getActiveChannels(lvl) {
+    if (lvl.singleChannelOnly) return [COASTAL_CHANNELS[0]];
+    const count = lvl.channelCount || 2;
+    return COASTAL_CHANNELS.slice(0, count);
+  }
 
   // Phase 6: Three distinct destructive ripple patterns (Slow, Medium, Fast)
   const RIPPLE_PATTERNS = [
@@ -1139,14 +1206,31 @@
       targets3: [3, 1, 2],
       targets4: [3, 1, 2, 3],
       routeLabel: "FULL MESH"
+    },
+    {
+      id: "cyclone",
+      name: "Cyclone Surge",
+      speedLabel: "EXTREME",
+      speedMult: 1.46,
+      freq: 0.36,
+      amp: 12,
+      color: "#ff2a85",
+      breachDamage: 14,
+      energyReward: 11,
+      score: 280,
+      targets: [2, 0],
+      targets3: [2, 0, 3],
+      targets4: [2, 0, 3, 1],
+      routeLabel: "STORM BYPASS"
     }
   ];
 
   function selectPatternForChallenge(lvl) {
     if (lvl.singleChannelOnly) {
-      return RIPPLE_PATTERNS[Math.min(state.challengeIndex, RIPPLE_PATTERNS.length - 1)];
+      return RIPPLE_PATTERNS[Math.min(state.challengeIndex, 2)];
     }
-    return RIPPLE_PATTERNS[(state.challengeIndex + state.currentLevelIndex) % RIPPLE_PATTERNS.length];
+    const poolSize = lvl.id >= 4 ? RIPPLE_PATTERNS.length : 3;
+    return RIPPLE_PATTERNS[(state.challengeIndex + state.currentLevelIndex) % poolSize];
   }
 
   function spawnCancellationParticles(x, y, color) {
@@ -1188,9 +1272,8 @@
       if (state.rippleSpawnTimer <= 0) {
         state.rippleSpawnTimer = lvl.rippleSpawnInterval;
         const pattern = selectPatternForChallenge(lvl);
-        const channel = lvl.singleChannelOnly
-          ? COASTAL_CHANNELS[0]
-          : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
+        const activeChannels = getActiveChannels(lvl);
+        const channel = activeChannels[Math.floor(Math.random() * activeChannels.length)];
 
         // Update required wave-splitter target notches for this ripple pattern
         const targetArr =
@@ -1430,7 +1513,11 @@
 
   function drawSkyAndStars(lvl) {
     const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-    if (lvl.theme === "aurora") {
+    if (lvl.theme === "storm") {
+      skyGrad.addColorStop(0, "#02050d");
+      skyGrad.addColorStop(0.5, "#091526");
+      skyGrad.addColorStop(1, "#112840");
+    } else if (lvl.theme === "aurora") {
       skyGrad.addColorStop(0, "#05071b");
       skyGrad.addColorStop(0.5, "#111b44");
       skyGrad.addColorStop(1, "#143d59");
@@ -1441,6 +1528,25 @@
     }
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Phase 13: Lightning sky flash & forked bolt
+    if (lvl.hasLightning && state.lightningFlash > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(180, 225, 255, ${(state.lightningFlash * 0.24).toFixed(2)})`;
+      ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+      ctx.strokeStyle = `rgba(220, 248, 255, ${state.lightningFlash.toFixed(2)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      let lx = state.lightningX;
+      ctx.moveTo(lx, 0);
+      for (let ly = 25; ly <= 230; ly += 34) {
+        lx += Math.sin(ly * 0.3 + state.lightningX) * 22;
+        ctx.lineTo(lx, ly);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Phase 10: Distinct aurora prism ribbon for Level 3
     if (lvl.theme === "aurora") {
@@ -1501,10 +1607,13 @@
       ctx.fillRect(s.x, s.y, s.size, s.size);
     }
 
-    // Phase 2: Drifting coastal night clouds
+    // Phase 2 & 13: Drifting coastal night / storm clouds
     for (const cloud of CLOUDS) {
       ctx.save();
-      ctx.fillStyle = `rgba(130, 180, 220, ${cloud.alpha.toFixed(2)})`;
+      ctx.fillStyle =
+        lvl.theme === "storm"
+          ? `rgba(22, 34, 52, ${(cloud.alpha * 3.8).toFixed(2)})`
+          : `rgba(130, 180, 220, ${cloud.alpha.toFixed(2)})`;
       ctx.beginPath();
       ctx.ellipse(cloud.x, cloud.y, cloud.w * 0.5, cloud.h * 0.5, 0, 0, Math.PI * 2);
       ctx.ellipse(cloud.x - cloud.w * 0.28, cloud.y + 4, cloud.w * 0.34, cloud.h * 0.42, 0, 0, Math.PI * 2);
@@ -1513,17 +1622,7 @@
       ctx.restore();
     }
 
-    // Phase 11: Successful Prism Synchronization Completion Wave
-    if (state.syncSuccessAnim > 0) {
-      ctx.save();
-      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
-      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // Remove duplicate syncSuccessAnim block if present below
   }
 
   function drawDistantCoast() {
@@ -1970,7 +2069,11 @@
           }
         }
       }
-      const y = (Math.sin(x * 0.055 - state.time * 7 + phaseShift) * amp + jitter + fogDistort) * env;
+      const stormJitter =
+        state.stormInterference > 0 ? Math.sin(x * 0.31 + state.time * 28) * 5.0 : 0;
+      const y =
+        (Math.sin(x * 0.055 - state.time * 7 + phaseShift) * amp + jitter + fogDistort + stormJitter) *
+        env;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -2420,7 +2523,7 @@
 
   function drawCoastalChannels() {
     const lvl = LEVELS[state.currentLevelIndex];
-    const channels = lvl.singleChannelOnly ? [COASTAL_CHANNELS[0]] : COASTAL_CHANNELS;
+    const channels = getActiveChannels(lvl);
 
     ctx.save();
     for (const ch of channels) {
