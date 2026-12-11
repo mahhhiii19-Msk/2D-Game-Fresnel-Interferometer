@@ -70,7 +70,8 @@
       ripplesTarget: 3,
       rippleSpawnInterval: 3.6,
       rippleSpeed: 72,
-      shiftCost: 3.5
+      shiftCost: 3.5,
+      syncWindow: 0
     },
     {
       id: 2,
@@ -93,7 +94,8 @@
       ripplesTarget: 3,
       rippleSpawnInterval: 3.4,
       rippleSpeed: 82,
-      shiftCost: 3.5
+      shiftCost: 3.5,
+      syncWindow: 6.5
     },
     {
       id: 3,
@@ -117,7 +119,8 @@
       ripplesTarget: 4,
       rippleSpawnInterval: 3.2,
       rippleSpeed: 88,
-      shiftCost: 3.8
+      shiftCost: 3.8,
+      syncWindow: 5.2
     },
     {
       id: 4,
@@ -259,6 +262,8 @@
     shadowNear: false,
     shadowHazardWarned: false,
     networkSyncWave: 0,
+    syncSuccessAnim: 0,
+    syncProgress: 0,
 
     player: {
       x: 340,
@@ -378,9 +383,12 @@
       ...n,
       phase: lvl.nodeStart[idx] ?? 0,
       targetPhase: lvl.nodeTargets[idx] ?? 1,
+      syncTimer: 0,
       hovered: false
     }));
     state.networkSyncWave = 0;
+    state.syncSuccessAnim = 0;
+    state.syncProgress = 0;
 
     updateAlignment();
     updateHUD();
@@ -487,6 +495,8 @@
     updateAlignment();
 
     const isMatched = node.phase === node.targetPhase;
+    node.syncTimer = isMatched && lvl.syncWindow > 0 ? lvl.syncWindow : 0;
+
     const posNum = node.phase + 1;
     addFloatingText(
       node.x,
@@ -499,8 +509,54 @@
 
     if (state.alignment === 100) {
       state.feedbackFlash = { color: "#2be4b8", alpha: 0.22 };
+      if (lvl.syncWindow > 0) {
+        state.syncSuccessAnim = 1.0;
+        const prevE = state.energy;
+        state.energy = Math.min(100, state.energy + 4);
+        state.energyRecovered += Math.max(0, state.energy - prevE);
+        state.score += 75;
+        addFloatingText(WORLD_WIDTH / 2, 110, "PRISM SYNC LOCK! (+4% Energy)", "#2be4b8");
+      }
     } else if (state.ripples.length > 0 && state.alignment < 50) {
       addFloatingText(node.x, node.y - 54, "Misaligned — Match Amber Notches", "#ff5c77");
+    }
+    updateHUD();
+  }
+
+  // Phase 11: Synchronized dual-shift for Splitter A & Splitter B (25% energy discount)
+  function syncShiftPair() {
+    if (state.mode !== "playing" || state.nodes.length < 2) return;
+    const lvl = LEVELS[state.currentLevelIndex];
+    const pairCost = Number((lvl.shiftCost * 1.5).toFixed(2));
+
+    if (state.energy < pairCost) {
+      state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
+      addFloatingText(state.player.x + 14, state.player.y - 24, "Insufficient Energy for Sync!", "#ff5c77");
+      updateHUD();
+      return;
+    }
+
+    state.energy = Math.max(0, state.energy - pairCost);
+    state.shiftCount += 1;
+    state.energySpentOnShifts += pairCost;
+
+    for (let i = 0; i < 2; i++) {
+      const n = state.nodes[i];
+      if (n.phase !== n.targetPhase) {
+        n.phase = (n.phase + 1) % 4;
+      }
+      n.syncTimer = n.phase === n.targetPhase && lvl.syncWindow > 0 ? lvl.syncWindow : 0;
+    }
+
+    updateAlignment();
+    addFloatingText(WORLD_WIDTH / 2, 130, `SYNC SHIFT (-${pairCost}%)`, "#38f2ff");
+
+    if (state.alignment === 100) {
+      state.feedbackFlash = { color: "#2be4b8", alpha: 0.25 };
+      if (lvl.syncWindow > 0) {
+        state.syncSuccessAnim = 1.0;
+        state.score += 75;
+      }
     }
     updateHUD();
   }
@@ -559,6 +615,11 @@
       if (nearest) {
         tuneNode(nearest, code === "KeyE" ? 1 : -1);
       }
+    }
+
+    // Synchronized dual-shift with F
+    if (code === "KeyF" && !e.repeat && state.mode === "playing") {
+      syncShiftPair();
     }
 
     // Quick-shift Splitter A (1), Splitter B (2), Splitter C (3), or Splitter D (4)
@@ -736,14 +797,51 @@
       state.networkSyncWave = Math.max(0, state.networkSyncWave - dt * 1.4);
     }
 
+    if (state.syncSuccessAnim > 0) {
+      state.syncSuccessAnim = Math.max(0, state.syncSuccessAnim - dt * 1.1);
+    }
+
     if (state.mode !== "playing") return;
 
     state.levelTime += dt;
     updatePlayer(dt);
+    updateSynchronization(dt, lvl);
     updateFogAndShadow(dt, lvl);
     updateRipples(dt, lvl);
     updateResources(dt, lvl);
     updateHUD();
+  }
+
+  function updateSynchronization(dt, lvl) {
+    if (!lvl.syncWindow || lvl.syncWindow <= 0) {
+      state.syncProgress = state.alignment;
+      return;
+    }
+
+    if (state.alignment === 100) {
+      state.syncProgress = Math.min(100, state.syncProgress + 55 * dt);
+      for (const n of state.nodes) {
+        n.syncTimer = lvl.syncWindow;
+      }
+      return;
+    }
+
+    state.syncProgress = Math.max(0, state.syncProgress - 28 * dt);
+
+    // Tick down individual node timing windows while waiting for full synchronization
+    for (const n of state.nodes) {
+      if (n.phase === n.targetPhase && n.syncTimer > 0) {
+        n.syncTimer -= dt;
+        if (n.syncTimer <= 0) {
+          n.syncTimer = 0;
+          n.phase = (n.phase + 1) % 4;
+          state.energy = Math.max(0, state.energy - 3.5);
+          state.feedbackFlash = { color: "#ff5c77", alpha: 0.28 };
+          addFloatingText(n.x, n.y - 42, `${n.label} Timing Missed! -3.5%`, "#ff5c77");
+          updateAlignment();
+        }
+      }
+    }
   }
 
   function updateFogAndShadow(dt, lvl) {
@@ -1263,6 +1361,18 @@
       ctx.restore();
     }
 
+    // Phase 11: Successful Prism Synchronization Completion Wave
+    if (state.syncSuccessAnim > 0) {
+      ctx.save();
+      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Moon & atmospheric halo
     const moonX = 870;
     const moonY = 92;
@@ -1297,6 +1407,18 @@
       ctx.ellipse(cloud.x - cloud.w * 0.28, cloud.y + 4, cloud.w * 0.34, cloud.h * 0.42, 0, 0, Math.PI * 2);
       ctx.ellipse(cloud.x + cloud.w * 0.28, cloud.y + 5, cloud.w * 0.36, cloud.h * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // Phase 11: Successful Prism Synchronization Completion Wave
+    if (state.syncSuccessAnim > 0) {
+      ctx.save();
+      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -1663,6 +1785,18 @@
       ctx.restore();
     }
 
+    // Phase 11: Successful Prism Synchronization Completion Wave
+    if (state.syncSuccessAnim > 0) {
+      ctx.save();
+      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Phase 3: Constructive vs Destructive Interference Visual at Receiver
     ctx.save();
     if (align === 100) {
@@ -1838,6 +1972,23 @@
       ctx.arc(node.x, node.y, node.radius + 5, 0, Math.PI * 2);
       ctx.stroke();
 
+      // Phase 11: Individual node timing indicator arc
+      const lvl = LEVELS[state.currentLevelIndex];
+      if (lvl.syncWindow > 0 && matched && node.syncTimer > 0 && state.alignment < 100) {
+        const ratio = Math.max(0, Math.min(1, node.syncTimer / lvl.syncWindow));
+        ctx.strokeStyle = ratio > 0.45 ? "#2be4b8" : ratio > 0.22 ? "#ffb84d" : "#ff5c77";
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(
+          node.x,
+          node.y,
+          node.radius + 10,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * ratio
+        );
+        ctx.stroke();
+      }
+
       // Node body
       ctx.fillStyle = "#0d2238";
       ctx.beginPath();
@@ -1889,6 +2040,18 @@
         ctx.fillText("[Q]/[E] or Click to Shift", node.x, node.y + 42);
       }
 
+      ctx.restore();
+    }
+
+    // Phase 11: Successful Prism Synchronization Completion Wave
+    if (state.syncSuccessAnim > 0) {
+      ctx.save();
+      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -2267,8 +2430,10 @@
     const lockedNodes = state.nodes.filter((n) => n.phase === n.targetPhase).length;
     const networkPart =
       state.nodes.length >= 3 ? ` • NETWORK: ${lockedNodes}/${state.nodes.length}` : "";
-    const label = `LEVEL ${lvl.id} • RIPPLES: ${cancelled}/${lvl.ripplesTarget}${networkPart}`;
-    const pillW = state.nodes.length >= 3 ? 330 : 276;
+    const syncPart =
+      lvl.syncWindow > 0 ? ` • SYNC: ${Math.round(state.syncProgress)}%` : "";
+    const label = `LEVEL ${lvl.id} • RIPPLES: ${cancelled}/${lvl.ripplesTarget}${networkPart}${syncPart}`;
+    const pillW = lvl.syncWindow > 0 ? 410 : state.nodes.length >= 3 ? 330 : 276;
     const pillX = (WORLD_WIDTH - pillW) / 2;
     const pillY = 14;
 
@@ -2303,6 +2468,18 @@
       ctx.textAlign = "right";
       ctx.fillStyle = "#ff5c77";
       ctx.fillText("CRITICAL PRISM ENERGY", WORLD_WIDTH - 20, 28);
+      ctx.restore();
+    }
+
+    // Phase 11: Successful Prism Synchronization Completion Wave
+    if (state.syncSuccessAnim > 0) {
+      ctx.save();
+      const waveRadius = (1 - state.syncSuccessAnim) * 480 + 20;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${(state.syncSuccessAnim * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(state.receiver.x, state.receiver.y, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
