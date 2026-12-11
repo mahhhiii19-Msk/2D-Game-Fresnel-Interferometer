@@ -198,13 +198,55 @@ body {
 }
 
 .meter-energy {
-  background: linear-gradient(90deg, #ffb84d, #ffe082);
-  box-shadow: 0 0 10px rgba(255, 184, 77, 0.65);
+  background: linear-gradient(90deg, #2be4b8, #7cf5d6);
+  box-shadow: 0 0 10px rgba(43, 228, 184, 0.6);
+}
+
+.meter-energy.warning {
+  background: linear-gradient(90deg, #ff9933, #ffd166);
+  box-shadow: 0 0 10px rgba(255, 184, 77, 0.7);
 }
 
 .meter-energy.low {
   background: linear-gradient(90deg, #ff4060, #ff8566);
-  box-shadow: 0 0 10px rgba(255, 64, 96, 0.75);
+  box-shadow: 0 0 12px rgba(255, 64, 96, 0.85);
+}
+
+.state-pill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+}
+
+.state-pill.high {
+  color: #06211a;
+  background: #2be4b8;
+}
+
+.state-pill.warning {
+  color: #241300;
+  background: #ffb84d;
+}
+
+.state-pill.critical {
+  color: #fff;
+  background: #ff4d6d;
+  animation: pulseBadge 0.8s ease-in-out infinite alternate;
+}
+
+.meter-card.critical-pulse {
+  border-color: rgba(255, 77, 109, 0.75);
+  box-shadow: 0 0 16px rgba(255, 77, 109, 0.35);
+}
+
+@keyframes pulseBadge {
+  from { opacity: 0.75; }
+  to { opacity: 1; }
 }
 
 .meter-resonance {
@@ -353,7 +395,36 @@ body {
   font-size: 0.92rem;
   line-height: 1.5;
   color: var(--text-muted);
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+}
+
+.resource-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.summary-stat {
+  background: rgba(6, 16, 28, 0.72);
+  border: 1px solid rgba(56, 242, 255, 0.22);
+  border-radius: 8px;
+  padding: 8px 6px;
+}
+
+.summary-stat-label {
+  display: block;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.summary-stat-value {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--accent-cyan);
 }
 
 .overlay-actions {

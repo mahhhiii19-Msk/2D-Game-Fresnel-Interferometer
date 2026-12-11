@@ -13,6 +13,8 @@
   const ctx = canvas.getContext("2d");
 
   const hudLevelName = document.getElementById("hudLevelName");
+  const energyCardEl = document.getElementById("energyCard");
+  const energyStateBadgeEl = document.getElementById("energyStateBadge");
   const energyValueEl = document.getElementById("energyValue");
   const energyBarEl = document.getElementById("energyBar");
   const resonanceValueEl = document.getElementById("resonanceValue");
@@ -20,6 +22,7 @@
   const alignmentBadgeEl = document.getElementById("alignmentBadge");
   const alignmentStatusEl = document.getElementById("alignmentStatus");
   const ripplesBadgeEl = document.getElementById("ripplesBadge");
+  const resourceSummaryEl = document.getElementById("resourceSummary");
 
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
@@ -49,8 +52,10 @@
       id: 1,
       name: "Lighthouse Lens",
       description: "Calibrate the primary coastal prism splitters.",
-      energyDrain: 3.4,
-      misalignPenalty: 2.2,
+      energyDrain: 2.2,
+      misalignPenalty: 2.0,
+      energyRecovery: 4.5,
+      rippleReward: 8.0,
       chargeRate: 18,
       fogIntensity: 0, // Phase 4: Level 1 free from active sea-fog bands
       stormIntensity: 0,
@@ -68,8 +73,10 @@
       id: 2,
       name: "Sea-Fog Challenge",
       description: "Dense coastal fog dampens beam transmission.",
-      energyDrain: 4.0,
-      misalignPenalty: 2.8,
+      energyDrain: 3.2,
+      misalignPenalty: 2.6,
+      energyRecovery: 4.8,
+      rippleReward: 7.0,
       chargeRate: 16,
       fogIntensity: 0.52,
       stormIntensity: 0,
@@ -212,13 +219,16 @@
     driftTimer: 0,
     floatingTexts: [],
 
-    // Phase 3: Destructive ripples & coastal channel defense
+    // Phase 3 & 5: Destructive ripples & resource tracking
     ripples: [],
     cancelPulses: [],
     cancelBursts: [],
     ripplesCancelled: 0,
     rippleSpawnTimer: 1.5,
     cancelCooldown: 0,
+    shiftCount: 0,
+    energySpentOnShifts: 0,
+    energyRecovered: 0,
     feedbackFlash: { color: "", alpha: 0 },
 
     player: {
@@ -293,6 +303,9 @@
     state.ripplesCancelled = 0;
     state.rippleSpawnTimer = 1.6;
     state.cancelCooldown = 0;
+    state.shiftCount = 0;
+    state.energySpentOnShifts = 0;
+    state.energyRecovered = 0;
     state.feedbackFlash = { color: "", alpha: 0 };
 
     // Reset player on stepping rock near Splitter A
@@ -341,6 +354,23 @@
         ? `${lvl.name} locked at 100% resonance! Cancelled ${state.ripplesCancelled} destructive ripples with ${Math.ceil(state.energy)}% energy remaining.`
         : `All coastal beacons are synchronized! Cancelled ${state.ripplesCancelled} ripples to protect the Final Beacon.`;
 
+    if (resourceSummaryEl) {
+      resourceSummaryEl.innerHTML = `
+        <div class="summary-stat">
+          <span class="summary-stat-label">Remaining Energy</span>
+          <span class="summary-stat-value">${Math.ceil(state.energy)}%</span>
+        </div>
+        <div class="summary-stat">
+          <span class="summary-stat-label">Shifts Used</span>
+          <span class="summary-stat-value">${state.shiftCount} (-${state.energySpentOnShifts.toFixed(0)}%)</span>
+        </div>
+        <div class="summary-stat">
+          <span class="summary-stat-label">Recovered</span>
+          <span class="summary-stat-value">+${state.energyRecovered.toFixed(0)}%</span>
+        </div>
+      `;
+    }
+
     nextLevelBtn.style.display =
       state.currentLevelIndex < LEVELS.length - 1 ? "inline-flex" : "none";
     showOverlay(winOverlay);
@@ -377,10 +407,21 @@
     if (state.mode !== "playing") return;
 
     const lvl = LEVELS[state.currentLevelIndex];
+
+    // Phase 5: Prevent shifting if Prism Energy is insufficient
+    if (state.energy < lvl.shiftCost) {
+      state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
+      addFloatingText(node.x, node.y - 36, "Insufficient Energy!", "#ff5c77");
+      updateHUD();
+      return;
+    }
+
     node.phase = (node.phase + delta + 4) % 4;
 
-    // Phase 3: Shifting a wave-splitter consumes Prism Energy
+    // Consume Prism Energy for wave-splitter shift
     state.energy = Math.max(0, state.energy - lvl.shiftCost);
+    state.shiftCount += 1;
+    state.energySpentOnShifts += lvl.shiftCost;
     updateAlignment();
 
     const isMatched = node.phase === node.targetPhase;
@@ -733,16 +774,19 @@
         ripple.cancelled = true;
         state.ripplesCancelled += 1;
         const resBoost = lvl.singleChannelOnly ? 34 : 15;
+        const reward = lvl.rippleReward || 6.0;
+        const prevEnergy = state.energy;
         state.resonance = Math.min(100, state.resonance + resBoost);
-        state.energy = Math.min(100, state.energy + 2.5);
+        state.energy = Math.min(100, state.energy + reward);
+        state.energyRecovered += Math.max(0, state.energy - prevEnergy);
         state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
         state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
         addFloatingText(
           ripple.x,
           ripple.y - 24,
           lvl.singleChannelOnly
-            ? `Challenge ${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget} Cleared!`
-            : "Ripple Cancelled!",
+            ? `Challenge ${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget} Cleared! (+${reward}%)`
+            : `Ripple Cancelled! (+${reward}%)`,
           "#2be4b8"
         );
         state.cancelPulses.splice(i, 1);
@@ -785,10 +829,17 @@
       }
     }
 
-    // Resource drain & resonance build
+    // Resource drain, gradual recovery when aligned, & resonance build
     const alignRatio = state.alignment / 100;
     const activeDrain = lvl.energyDrain + (1 - alignRatio) * lvl.misalignPenalty;
     state.energy = Math.max(0, state.energy - activeDrain * dt);
+
+    if (state.alignment === 100) {
+      const recovery = (lvl.energyRecovery || 4.8) * dt;
+      const before = state.energy;
+      state.energy = Math.min(100, state.energy + recovery);
+      state.energyRecovered += Math.max(0, state.energy - before);
+    }
 
     if (state.alignment >= 100) {
       state.resonance = Math.min(100, state.resonance + lvl.chargeRate * dt);
@@ -812,7 +863,30 @@
 
     energyValueEl.textContent = `${Math.ceil(energyPct)}%`;
     energyBarEl.style.width = `${energyPct}%`;
-    energyBarEl.classList.toggle("low", energyPct <= 25);
+    energyBarEl.classList.remove("warning", "low");
+
+    // Phase 5: Three resource states (High, Warning, Critical)
+    if (energyPct >= 55) {
+      if (energyStateBadgeEl) {
+        energyStateBadgeEl.textContent = "HIGH";
+        energyStateBadgeEl.className = "state-pill high";
+      }
+      if (energyCardEl) energyCardEl.classList.remove("critical-pulse");
+    } else if (energyPct >= 25) {
+      energyBarEl.classList.add("warning");
+      if (energyStateBadgeEl) {
+        energyStateBadgeEl.textContent = "WARNING";
+        energyStateBadgeEl.className = "state-pill warning";
+      }
+      if (energyCardEl) energyCardEl.classList.remove("critical-pulse");
+    } else {
+      energyBarEl.classList.add("low");
+      if (energyStateBadgeEl) {
+        energyStateBadgeEl.textContent = "CRITICAL";
+        energyStateBadgeEl.className = "state-pill critical";
+      }
+      if (energyCardEl) energyCardEl.classList.add("critical-pulse");
+    }
 
     resonanceValueEl.textContent = `${Math.floor(resPct)}%`;
     resonanceBarEl.style.width = `${resPct}%`;
@@ -1619,6 +1693,23 @@
   }
 
   function drawFeedbackFlash() {
+    // Phase 5: Low-energy visual warning border when in Critical (<25%) or Warning (<55%)
+    if (state.mode === "playing" && state.energy < 25) {
+      const pulseAlpha = 0.18 + 0.18 * Math.sin(state.time * 7);
+      ctx.save();
+      ctx.strokeStyle = "#ff4d6d";
+      ctx.globalAlpha = pulseAlpha;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, WORLD_WIDTH - 10, WORLD_HEIGHT - 10);
+
+      ctx.globalAlpha = 0.9;
+      ctx.font = "800 11px Segoe UI, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#ff5c77";
+      ctx.fillText("CRITICAL PRISM ENERGY", WORLD_WIDTH - 20, 28);
+      ctx.restore();
+    }
+
     if (state.feedbackFlash.alpha <= 0) return;
     ctx.save();
     ctx.strokeStyle = state.feedbackFlash.color;

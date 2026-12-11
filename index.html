@@ -19,9 +19,9 @@
       </div>
 
       <div class="hud-meters" aria-label="Game status meters">
-        <div class="meter-card">
+        <div class="meter-card" id="energyCard">
           <div class="meter-header">
-            <span class="meter-label">Prism Energy</span>
+            <span class="meter-label">Prism Energy <span class="state-pill high" id="energyStateBadge">HIGH</span></span>
             <span class="meter-value" id="energyValue">100%</span>
           </div>
           <div class="meter-track">
@@ -85,6 +85,7 @@
             <span class="overlay-tag">INTERFEROMETER LOCKED</span>
             <h2 id="winTitle">Beacon Stabilized!</h2>
             <p id="winMessage">Constructive interference achieved. The coastal beam is online.</p>
+            <div class="resource-summary" id="resourceSummary"></div>
             <div class="overlay-actions">
               <button id="nextLevelBtn" class="btn btn-primary" type="button">Next Level</button>
               <button id="winRestartBtn" class="btn btn-secondary" type="button">Replay Level</button>
