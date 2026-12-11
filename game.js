@@ -29,6 +29,19 @@
   const resourceHistoryBadgeEl = document.getElementById("resourceHistoryBadge");
   const resourceSummaryEl = document.getElementById("resourceSummary");
 
+  // Phase 15: Beacon Control Panel DOM refs
+  const panelActivationPctEl = document.getElementById("panelActivationPct");
+  const panelActivationBarEl = document.getElementById("panelActivationBar");
+  const panelNodesListEl = document.getElementById("panelNodesList");
+  const panelEnergyStatusEl = document.getElementById("panelEnergyStatus");
+  const panelStormStatusEl = document.getElementById("panelStormStatus");
+  const panelFogStatusEl = document.getElementById("panelFogStatus");
+  const panelShadowStatusEl = document.getElementById("panelShadowStatus");
+  const chkAlignEl = document.getElementById("chkAlign");
+  const chkRipplesEl = document.getElementById("chkRipples");
+  const chkResonanceEl = document.getElementById("chkResonance");
+  const panelActionLogEl = document.getElementById("panelActionLog");
+
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
   const overlayStartBtn = document.getElementById("overlayStartBtn");
@@ -294,6 +307,8 @@
     stormPhaseTimer: 6.0,
     stormsSurvived: 0,
     stormTargetNodeIndex: 0,
+    lastControlAction: { text: "Ready for calibration", err: false },
+    beaconActivationAnim: 0,
 
     player: {
       x: 340,
@@ -433,6 +448,8 @@
     state.stormPhaseTimer = 6.0;
     state.stormsSurvived = 0;
     state.stormTargetNodeIndex = 0;
+    state.lastControlAction = { text: "Ready for calibration", err: false };
+    state.beaconActivationAnim = 0;
 
     updateAlignment();
     updateHUD();
@@ -466,6 +483,8 @@
 
   function triggerWin() {
     state.mode = "won";
+    state.beaconActivationAnim = 1.0;
+    setControlAction("BEACON ACTIVATED! 100%", false);
     const lvl = LEVELS[state.currentLevelIndex];
     const efficiency = computeEfficiency();
     const effBonus = efficiency * 4;
@@ -532,6 +551,10 @@
   // --------------------------------------------------------------------------
   // 6. Interferometer Tuning & Alignment Math
   // --------------------------------------------------------------------------
+  function setControlAction(text, isErr) {
+    state.lastControlAction = { text, err: Boolean(isErr) };
+  }
+
   function logResourceEvent(entry) {
     state.resourceHistory.unshift(entry);
     if (state.resourceHistory.length > 3) {
@@ -559,6 +582,7 @@
     if (state.energy < lvl.shiftCost) {
       state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
       logResourceEvent("Blocked (Low Energy)");
+      setControlAction(`Blocked: Low Energy (<${lvl.shiftCost}%)`, true);
       addFloatingText(node.x, node.y - 36, "Insufficient Energy!", "#ff5c77");
       updateHUD();
       return;
@@ -577,9 +601,11 @@
 
     if (isMatched) {
       addEnergy(1.5, `-${lvl.shiftCost}% / +1.5% Lock`);
+      setControlAction(`${node.label} Aligned (Pos ${node.phase + 1}/4)`, false);
     } else {
       state.wastedShifts += 1;
       logResourceEvent(`-${lvl.shiftCost}% Offset`);
+      setControlAction(`${node.label} Offset (Pos ${node.phase + 1}/4)`, true);
     }
 
     const posNum = node.phase + 1;
@@ -882,6 +908,10 @@
 
     if (state.syncSuccessAnim > 0) {
       state.syncSuccessAnim = Math.max(0, state.syncSuccessAnim - dt * 1.1);
+    }
+
+    if (state.beaconActivationAnim > 0) {
+      state.beaconActivationAnim = Math.max(0, state.beaconActivationAnim - dt * 0.45);
     }
 
     if (state.mode !== "playing") return;
@@ -1563,6 +1593,94 @@
         stormSubBadgeEl.textContent = `SAFE ${state.stormPhaseTimer.toFixed(1)}s`;
       }
     }
+
+    updateBeaconControlPanel(lvl);
+  }
+
+  function updateBeaconControlPanel(lvl) {
+    if (!panelNodesListEl) return;
+
+    // 1. Overall Beacon Activation Progress Meter
+    const rippleRatio = Math.min(1, state.ripplesCancelled / Math.max(1, lvl.ripplesTarget));
+    const activationPct = Math.round(
+      state.resonance * 0.45 + rippleRatio * 35 + (state.alignment / 100) * 20
+    );
+    if (panelActivationPctEl) panelActivationPctEl.textContent = `${activationPct}%`;
+    if (panelActivationBarEl) panelActivationBarEl.style.width = `${activationPct}%`;
+
+    // 2. Active Prism Nodes Status
+    panelNodesListEl.innerHTML = state.nodes
+      .map((n, idx) => {
+        const matched = n.phase === n.targetPhase;
+        return `<div class="panel-node-row ${matched ? "aligned" : ""}" data-node-idx="${idx}">
+          <span>${n.label}</span>
+          <strong>Pos ${n.phase + 1}/4 • ${matched ? "LOCKED" : "OFFSET"}</strong>
+        </div>`;
+      })
+      .join("");
+
+    // 3. Environment & Hazard Telemetry
+    if (panelEnergyStatusEl) {
+      const eState = state.energy >= 55 ? "HIGH" : state.energy >= 25 ? "WARN" : "CRIT";
+      panelEnergyStatusEl.textContent = `${Math.ceil(state.energy)}% (${eState}) • +${state.energyRecovered.toFixed(0)}%`;
+    }
+    if (panelStormStatusEl) {
+      panelStormStatusEl.textContent = lvl.hasStormSurvival
+        ? `${state.stormPhase.toUpperCase()} (${state.stormsSurvived} survived)`
+        : lvl.stormIntensity > 0
+          ? "SQUALL"
+          : "CALM";
+    }
+    if (panelFogStatusEl) {
+      panelFogStatusEl.textContent = !lvl.hasFogBands
+        ? "CLEAR"
+        : state.fogApproachingChannel
+          ? "REFRACTING"
+          : "DRIFTING";
+    }
+    if (panelShadowStatusEl) {
+      if (!lvl.shadowHazard) {
+        panelShadowStatusEl.textContent = "INACTIVE";
+      } else if (!state.shadowActive) {
+        panelShadowStatusEl.textContent = `FORMING (${Math.max(0, 3 - state.levelTime).toFixed(1)}s)`;
+      } else {
+        panelShadowStatusEl.textContent = state.shadowNear
+          ? `CLOSE! (${Math.round(state.shadowDist)}px)`
+          : `SAFE (${Math.round(state.shadowDist)}px)`;
+      }
+    }
+
+    // 4. Objective Checklist
+    if (chkAlignEl) {
+      chkAlignEl.classList.toggle("done", state.alignment === 100);
+      chkAlignEl.textContent = `Align Prism Network (${state.alignment}%)`;
+    }
+    if (chkRipplesEl) {
+      const doneR = state.ripplesCancelled >= lvl.ripplesTarget;
+      chkRipplesEl.classList.toggle("done", doneR);
+      chkRipplesEl.textContent = `Cancel Ripples (${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget})`;
+    }
+    if (chkResonanceEl) {
+      chkResonanceEl.classList.toggle("done", state.resonance >= 100);
+      chkResonanceEl.textContent = `Lock Resonance (${Math.floor(state.resonance)}%)`;
+    }
+
+    // 5. Control Action Feedback
+    if (panelActionLogEl) {
+      panelActionLogEl.textContent = state.lastControlAction.text;
+      panelActionLogEl.classList.toggle("err", state.lastControlAction.err);
+    }
+  }
+
+  if (panelNodesListEl) {
+    panelNodesListEl.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-node-idx]");
+      if (!row || state.mode !== "playing") return;
+      const idx = Number(row.dataset.nodeIdx);
+      if (state.nodes[idx]) {
+        tuneNode(state.nodes[idx], e.shiftKey ? -1 : 1);
+      }
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -1589,6 +1707,20 @@
     drawChallengeProgress(lvl);
     drawFloatingTexts();
     drawFeedbackFlash();
+    drawBeaconActivationBeam();
+  }
+
+  function drawBeaconActivationBeam() {
+    if (state.beaconActivationAnim <= 0) return;
+    ctx.save();
+    const alpha = state.beaconActivationAnim;
+    const beamW = 24 + (1 - alpha) * 40;
+    const grad = ctx.createLinearGradient(state.receiver.x, state.receiver.y, state.receiver.x, 0);
+    grad.addColorStop(0, `rgba(43, 228, 184, ${(alpha * 0.85).toFixed(2)})`);
+    grad.addColorStop(1, "rgba(56, 242, 255, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(state.receiver.x - beamW / 2, 0, beamW, state.receiver.y);
+    ctx.restore();
   }
 
   function drawSkyAndStars(lvl) {

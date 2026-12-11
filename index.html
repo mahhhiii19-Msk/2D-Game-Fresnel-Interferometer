@@ -118,6 +118,44 @@
           </div>
         </div>
       </div>
+
+      <!-- Phase 15: Central Lighthouse Beacon Control Panel -->
+      <aside class="beacon-panel" id="beaconControlPanel" aria-label="Beacon Control Panel">
+        <div class="panel-header">
+          <span class="panel-title">Beacon Control</span>
+          <span class="panel-live" id="panelActivationPct">0%</span>
+        </div>
+        <div class="meter-track panel-track">
+          <div class="meter-fill meter-resonance" id="panelActivationBar" style="width: 0%"></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-section-title">Prism Nodes</div>
+          <div class="panel-nodes" id="panelNodesList"></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-section-title">Environment &amp; Hazards</div>
+          <div class="panel-kv"><span>Energy</span><strong id="panelEnergyStatus">100% (HIGH)</strong></div>
+          <div class="panel-kv"><span>Storm</span><strong id="panelStormStatus">CALM</strong></div>
+          <div class="panel-kv"><span>Fog</span><strong id="panelFogStatus">CLEAR</strong></div>
+          <div class="panel-kv"><span>Shadow</span><strong id="panelShadowStatus">INACTIVE</strong></div>
+        </div>
+
+        <div class="panel-section">
+          <div class="panel-section-title">Activation Checklist</div>
+          <ul class="panel-checklist" id="panelChecklist">
+            <li id="chkAlign">Align Prism Network (100%)</li>
+            <li id="chkRipples">Cancel Ripples (0/3)</li>
+            <li id="chkResonance">Lock Resonance (100%)</li>
+          </ul>
+        </div>
+
+        <div class="panel-section panel-log-box">
+          <div class="panel-section-title">Control Action</div>
+          <div class="panel-action-log" id="panelActionLog">Ready for calibration</div>
+        </div>
+      </aside>
     </main>
 
     <!-- Bottom Level Selector & Controls Legend -->
