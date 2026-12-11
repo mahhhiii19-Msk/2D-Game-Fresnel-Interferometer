@@ -98,19 +98,26 @@
     {
       id: 3,
       name: "Prism Network",
-      description: "Higher frequency splitters require rapid tuning.",
-      energyDrain: 4.5,
-      misalignPenalty: 3.2,
+      description: "Dual prism assemblies with 4-node routing under aurora squalls.",
+      theme: "aurora",
+      energyDrain: 3.4,
+      misalignPenalty: 2.8,
+      energyRecovery: 4.5,
+      rippleReward: 7.0,
       chargeRate: 15,
-      fogIntensity: 0.28,
-      stormIntensity: 0.15,
-      nodeTargets: [3, 1],
-      nodeStart: [1, 3],
-      driftInterval: 11, // Nodes subtly drift after 11s
-      ripplesTarget: 5,
-      rippleSpawnInterval: 3.5,
-      rippleSpeed: 84,
-      shiftCost: 3.2
+      fogIntensity: 0.35,
+      stormIntensity: 0.28,
+      hasFogBands: true,
+      shadowHazard: true,
+      singleChannelOnly: false,
+      nodeCount: 4,
+      nodeTargets: [3, 1, 2, 0],
+      nodeStart: [1, 3, 0, 2],
+      driftInterval: 12,
+      ripplesTarget: 4,
+      rippleSpawnInterval: 3.2,
+      rippleSpeed: 88,
+      shiftCost: 3.8
     },
     {
       id: 4,
@@ -359,11 +366,12 @@
     state.player.onGround = false;
     state.player.facing = 1;
 
-    // Reset wave-splitter nodes (2 nodes on Level 1, 3-node network on Level 2+)
+    // Reset wave-splitter nodes (2 nodes on Level 1, 3 on Level 2, 4 on Level 3+)
     const baseNodes = [
       { id: "A", label: "Splitter A", x: 375, y: 380, radius: 22 },
       { id: "B", label: "Splitter B", x: 775, y: 365, radius: 22 },
-      { id: "C", label: "Splitter C", x: 578, y: 295, radius: 22 }
+      { id: "C", label: "Splitter C", x: 578, y: 295, radius: 22 },
+      { id: "D", label: "Splitter D", x: 925, y: 320, radius: 22 }
     ];
     const count = lvl.nodeCount || 2;
     state.nodes = baseNodes.slice(0, count).map((n, idx) => ({
@@ -553,7 +561,7 @@
       }
     }
 
-    // Quick-shift Splitter A (1), Splitter B (2), or Splitter C (3) from anywhere
+    // Quick-shift Splitter A (1), Splitter B (2), Splitter C (3), or Splitter D (4)
     if (code === "Digit1" && !e.repeat && state.mode === "playing" && state.nodes[0]) {
       tuneNode(state.nodes[0], 1);
     }
@@ -562,6 +570,9 @@
     }
     if (code === "Digit3" && !e.repeat && state.mode === "playing" && state.nodes[2]) {
       tuneNode(state.nodes[2], 1);
+    }
+    if (code === "Digit4" && !e.repeat && state.mode === "playing" && state.nodes[3]) {
+      tuneNode(state.nodes[3], 1);
     }
 
     // Quick restart with R
@@ -897,6 +908,7 @@
       score: 100,
       targets: [1, 2],
       targets3: [1, 2, 3],
+      targets4: [1, 2, 3, 0],
       routeLabel: "A → C → B"
     },
     {
@@ -912,6 +924,7 @@
       score: 150,
       targets: [2, 3],
       targets3: [2, 3, 1],
+      targets4: [2, 3, 1, 2],
       routeLabel: "EMITTER → C → RECEIVER"
     },
     {
@@ -927,6 +940,7 @@
       score: 220,
       targets: [3, 1],
       targets3: [3, 1, 2],
+      targets4: [3, 1, 2, 3],
       routeLabel: "FULL MESH"
     }
   ];
@@ -982,7 +996,12 @@
           : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
 
         // Update required wave-splitter target notches for this ripple pattern
-        const targetArr = state.nodes.length >= 3 ? pattern.targets3 : pattern.targets;
+        const targetArr =
+          state.nodes.length >= 4
+            ? pattern.targets4
+            : state.nodes.length >= 3
+              ? pattern.targets3
+              : pattern.targets;
         state.nodes.forEach((n, idx) => {
           n.targetPhase = targetArr[idx] ?? 1;
         });
@@ -1210,11 +1229,39 @@
 
   function drawSkyAndStars(lvl) {
     const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-    skyGrad.addColorStop(0, "#040b16");
-    skyGrad.addColorStop(0.55, "#0b2038");
-    skyGrad.addColorStop(1, "#123452");
+    if (lvl.theme === "aurora") {
+      skyGrad.addColorStop(0, "#05071b");
+      skyGrad.addColorStop(0.5, "#111b44");
+      skyGrad.addColorStop(1, "#143d59");
+    } else {
+      skyGrad.addColorStop(0, "#040b16");
+      skyGrad.addColorStop(0.55, "#0b2038");
+      skyGrad.addColorStop(1, "#123452");
+    }
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Phase 10: Distinct aurora prism ribbon for Level 3
+    if (lvl.theme === "aurora") {
+      ctx.save();
+      const auroraGrad = ctx.createLinearGradient(140, 20, 980, 190);
+      auroraGrad.addColorStop(0, "rgba(43, 228, 184, 0)");
+      auroraGrad.addColorStop(0.35, "rgba(43, 228, 184, 0.14)");
+      auroraGrad.addColorStop(0.65, "rgba(157, 78, 221, 0.16)");
+      auroraGrad.addColorStop(1, "rgba(56, 242, 255, 0)");
+      ctx.fillStyle = auroraGrad;
+      ctx.beginPath();
+      ctx.moveTo(100, 140);
+      for (let x = 100; x <= 1040; x += 40) {
+        const y = 95 + Math.sin(x * 0.008 + state.time * 0.7) * 28;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(1040, 195);
+      ctx.lineTo(100, 210);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Moon & atmospheric halo
     const moonX = 870;
@@ -1540,7 +1587,7 @@
   }
 
   function drawInterferometerBeams() {
-    const [nodeA, nodeB, nodeC] = state.nodes;
+    const [nodeA, nodeB, nodeC, nodeD] = state.nodes;
     const align = state.alignment;
 
     const beamColorA =
@@ -1550,7 +1597,26 @@
     const finalColor =
       align === 100 ? "#2be4b8" : align >= 70 ? "#ffb84d" : "#ff5c77";
 
-    if (nodeC) {
+    if (nodeD) {
+      // Phase 10: 4-Node Dual Interferometer Assembly Mesh (Level 3+)
+      const beamColorC =
+        nodeC.phase === nodeC.targetPhase ? "#2be4b8" : "rgba(56, 242, 255, 0.72)";
+      const beamColorD =
+        nodeD.phase === nodeD.targetPhase ? "#2be4b8" : "rgba(56, 242, 255, 0.72)";
+
+      // Assembly 1: Emitter -> A, C -> B
+      drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase, true);
+      drawWaveBeam(state.emitter, nodeC, beamColorC, nodeC.phase, true);
+      drawWaveBeam(nodeA, nodeC, beamColorA, (nodeA.phase + nodeC.phase) % 4, true);
+      drawWaveBeam(nodeC, nodeB, beamColorB, (nodeC.phase + nodeB.phase) % 4, true);
+      drawWaveBeam(nodeA, nodeB, "rgba(56, 242, 255, 0.25)", (nodeA.phase + nodeB.phase) % 4, false);
+
+      // Assembly 2: C, B -> D -> Receiver
+      drawWaveBeam(nodeC, nodeD, beamColorD, (nodeC.phase + nodeD.phase) % 4, true);
+      drawWaveBeam(nodeB, nodeD, beamColorD, (nodeB.phase + nodeD.phase) % 4, true);
+      drawWaveBeam(nodeD, state.receiver, finalColor, nodeD.phase, true);
+      drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase, true);
+    } else if (nodeC) {
       // Phase 9: 3-Node Connected Prism Network Routing Paths
       const beamColorC =
         nodeC.phase === nodeC.targetPhase ? "#2be4b8" : "rgba(56, 242, 255, 0.72)";
@@ -2103,9 +2169,11 @@
       ctx.textAlign = "center";
       ctx.fillStyle = p.color;
       const targetStr =
-        state.nodes.length >= 3
-          ? `A:${p.targets3[0] + 1} B:${p.targets3[1] + 1} C:${p.targets3[2] + 1}`
-          : `A:${p.targets[0] + 1} B:${p.targets[1] + 1}`;
+        state.nodes.length >= 4
+          ? `A:${p.targets4[0] + 1} B:${p.targets4[1] + 1} C:${p.targets4[2] + 1} D:${p.targets4[3] + 1}`
+          : state.nodes.length >= 3
+            ? `A:${p.targets3[0] + 1} B:${p.targets3[1] + 1} C:${p.targets3[2] + 1}`
+            : `A:${p.targets[0] + 1} B:${p.targets[1] + 1}`;
       ctx.fillText(
         `INCOMING: ${p.name.toUpperCase()} (${p.speedLabel}) • ALIGN ${targetStr}`,
         WORLD_WIDTH / 2,
