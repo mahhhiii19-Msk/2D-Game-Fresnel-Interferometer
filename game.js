@@ -63,6 +63,7 @@
       stormIntensity: 0,
       shadowHazard: false,
       singleChannelOnly: true,
+      nodeCount: 2,
       nodeTargets: [1, 2],
       nodeStart: [0, 0],
       driftInterval: 0, // No phase drift on Level 1
@@ -85,8 +86,9 @@
       hasFogBands: true,
       shadowHazard: true,
       singleChannelOnly: false,
-      nodeTargets: [2, 3],
-      nodeStart: [0, 1],
+      nodeCount: 3,
+      nodeTargets: [2, 3, 1],
+      nodeStart: [0, 1, 2],
       driftInterval: 0,
       ripplesTarget: 3,
       rippleSpawnInterval: 3.4,
@@ -249,6 +251,7 @@
     shadowActive: false,
     shadowNear: false,
     shadowHazardWarned: false,
+    networkSyncWave: 0,
 
     player: {
       x: 340,
@@ -356,11 +359,20 @@
     state.player.onGround = false;
     state.player.facing = 1;
 
-    // Reset the two wave-splitter nodes
-    state.nodes[0].phase = lvl.nodeStart[0];
-    state.nodes[0].targetPhase = lvl.nodeTargets[0];
-    state.nodes[1].phase = lvl.nodeStart[1];
-    state.nodes[1].targetPhase = lvl.nodeTargets[1];
+    // Reset wave-splitter nodes (2 nodes on Level 1, 3-node network on Level 2+)
+    const baseNodes = [
+      { id: "A", label: "Splitter A", x: 375, y: 380, radius: 22 },
+      { id: "B", label: "Splitter B", x: 775, y: 365, radius: 22 },
+      { id: "C", label: "Splitter C", x: 578, y: 295, radius: 22 }
+    ];
+    const count = lvl.nodeCount || 2;
+    state.nodes = baseNodes.slice(0, count).map((n, idx) => ({
+      ...n,
+      phase: lvl.nodeStart[idx] ?? 0,
+      targetPhase: lvl.nodeTargets[idx] ?? 1,
+      hovered: false
+    }));
+    state.networkSyncWave = 0;
 
     updateAlignment();
     updateHUD();
@@ -486,15 +498,19 @@
   }
 
   function updateAlignment() {
+    if (state.nodes.length === 0) {
+      state.alignment = 0;
+      return;
+    }
     let totalScore = 0;
     for (const node of state.nodes) {
       const diff = Math.abs(node.phase - node.targetPhase);
       const circularDiff = Math.min(diff, 4 - diff); // 0, 1, or 2
-      if (circularDiff === 0) totalScore += 50;
-      else if (circularDiff === 1) totalScore += 22;
-      else totalScore += 5;
+      if (circularDiff === 0) totalScore += 100;
+      else if (circularDiff === 1) totalScore += 44;
+      else totalScore += 10;
     }
-    state.alignment = totalScore;
+    state.alignment = Math.round(totalScore / state.nodes.length);
   }
 
   function addFloatingText(x, y, text, color) {
@@ -537,12 +553,15 @@
       }
     }
 
-    // Quick-shift Splitter A (1) or Splitter B (2) from anywhere
-    if (code === "Digit1" && !e.repeat && state.mode === "playing") {
+    // Quick-shift Splitter A (1), Splitter B (2), or Splitter C (3) from anywhere
+    if (code === "Digit1" && !e.repeat && state.mode === "playing" && state.nodes[0]) {
       tuneNode(state.nodes[0], 1);
     }
-    if (code === "Digit2" && !e.repeat && state.mode === "playing") {
+    if (code === "Digit2" && !e.repeat && state.mode === "playing" && state.nodes[1]) {
       tuneNode(state.nodes[1], 1);
+    }
+    if (code === "Digit3" && !e.repeat && state.mode === "playing" && state.nodes[2]) {
+      tuneNode(state.nodes[2], 1);
     }
 
     // Quick restart with R
@@ -700,6 +719,10 @@
 
     if (state.feedbackFlash.alpha > 0) {
       state.feedbackFlash.alpha = Math.max(0, state.feedbackFlash.alpha - dt * 0.8);
+    }
+
+    if (state.networkSyncWave > 0) {
+      state.networkSyncWave = Math.max(0, state.networkSyncWave - dt * 1.4);
     }
 
     if (state.mode !== "playing") return;
@@ -872,7 +895,9 @@
       breachDamage: 8,
       energyReward: 6,
       score: 100,
-      targets: [1, 2]
+      targets: [1, 2],
+      targets3: [1, 2, 3],
+      routeLabel: "A → C → B"
     },
     {
       id: "harmonic",
@@ -885,7 +910,9 @@
       breachDamage: 10,
       energyReward: 8,
       score: 150,
-      targets: [2, 3]
+      targets: [2, 3],
+      targets3: [2, 3, 1],
+      routeLabel: "EMITTER → C → RECEIVER"
     },
     {
       id: "squall",
@@ -898,7 +925,9 @@
       breachDamage: 12,
       energyReward: 10,
       score: 220,
-      targets: [3, 1]
+      targets: [3, 1],
+      targets3: [3, 1, 2],
+      routeLabel: "FULL MESH"
     }
   ];
 
@@ -953,8 +982,10 @@
           : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
 
         // Update required wave-splitter target notches for this ripple pattern
-        state.nodes[0].targetPhase = pattern.targets[0];
-        state.nodes[1].targetPhase = pattern.targets[1];
+        const targetArr = state.nodes.length >= 3 ? pattern.targets3 : pattern.targets;
+        state.nodes.forEach((n, idx) => {
+          n.targetPhase = targetArr[idx] ?? 1;
+        });
         updateAlignment();
 
         state.incomingWarning = {
@@ -1005,6 +1036,7 @@
         state.energyRecovered += Math.max(0, state.energy - prevEnergy);
         state.score += pts;
         state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
+        state.networkSyncWave = 1.0;
         state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
         spawnCancellationParticles(ripple.x, ripple.y, pattern ? pattern.color : "#38f2ff");
         addFloatingText(
@@ -1508,7 +1540,7 @@
   }
 
   function drawInterferometerBeams() {
-    const [nodeA, nodeB] = state.nodes;
+    const [nodeA, nodeB, nodeC] = state.nodes;
     const align = state.alignment;
 
     const beamColorA =
@@ -1518,22 +1550,52 @@
     const finalColor =
       align === 100 ? "#2be4b8" : align >= 70 ? "#ffb84d" : "#ff5c77";
 
-    // Emitter -> Splitter A & Splitter B
-    drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase, true);
-    drawWaveBeam(state.emitter, nodeB, beamColorB, nodeB.phase, true);
+    if (nodeC) {
+      // Phase 9: 3-Node Connected Prism Network Routing Paths
+      const beamColorC =
+        nodeC.phase === nodeC.targetPhase ? "#2be4b8" : "rgba(56, 242, 255, 0.72)";
 
-    // Phase 3: Cross-interference link between Splitter A & Splitter B
-    drawWaveBeam(
-      nodeA,
-      nodeB,
-      align === 100 ? "rgba(43, 228, 184, 0.75)" : "rgba(56, 242, 255, 0.35)",
-      (nodeA.phase + nodeB.phase) % 4,
-      false
-    );
+      drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase, true);
+      drawWaveBeam(state.emitter, nodeC, beamColorC, nodeC.phase, true);
+      drawWaveBeam(nodeA, nodeC, beamColorA, (nodeA.phase + nodeC.phase) % 4, true);
+      drawWaveBeam(nodeC, nodeB, beamColorB, (nodeC.phase + nodeB.phase) % 4, true);
+      drawWaveBeam(
+        nodeA,
+        nodeB,
+        align === 100 ? "rgba(43, 228, 184, 0.7)" : "rgba(56, 242, 255, 0.28)",
+        (nodeA.phase + nodeB.phase) % 4,
+        false
+      );
+      drawWaveBeam(nodeC, state.receiver, finalColor, nodeC.phase, true);
+      drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase, true);
+    } else {
+      // Level 1: Classic 2-Node Interferometer
+      drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase, true);
+      drawWaveBeam(state.emitter, nodeB, beamColorB, nodeB.phase, true);
+      drawWaveBeam(
+        nodeA,
+        nodeB,
+        align === 100 ? "rgba(43, 228, 184, 0.75)" : "rgba(56, 242, 255, 0.35)",
+        (nodeA.phase + nodeB.phase) % 4,
+        false
+      );
+      drawWaveBeam(nodeA, state.receiver, finalColor, nodeA.phase, true);
+      drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase, true);
+    }
 
-    // Splitter A & Splitter B -> Receiver
-    drawWaveBeam(nodeA, state.receiver, finalColor, nodeA.phase, true);
-    drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase, true);
+    // Phase 9: Challenge Completion Network Sync Pulse across all active nodes
+    if (state.networkSyncWave > 0) {
+      ctx.save();
+      const waveR = (1 - state.networkSyncWave) * 58 + 16;
+      ctx.strokeStyle = `rgba(43, 228, 184, ${state.networkSyncWave.toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      for (const n of state.nodes) {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Phase 3: Constructive vs Destructive Interference Visual at Receiver
     ctx.save();
@@ -2040,8 +2102,12 @@
       ctx.font = "700 11px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = p.color;
+      const targetStr =
+        state.nodes.length >= 3
+          ? `A:${p.targets3[0] + 1} B:${p.targets3[1] + 1} C:${p.targets3[2] + 1}`
+          : `A:${p.targets[0] + 1} B:${p.targets[1] + 1}`;
       ctx.fillText(
-        `INCOMING: ${p.name.toUpperCase()} (${p.speedLabel}) • ALIGN A:${p.targets[0] + 1} B:${p.targets[1] + 1}`,
+        `INCOMING: ${p.name.toUpperCase()} (${p.speedLabel}) • ALIGN ${targetStr}`,
         WORLD_WIDTH / 2,
         65
       );
@@ -2130,8 +2196,11 @@
     if (state.mode !== "playing") return;
 
     const cancelled = Math.min(state.ripplesCancelled, lvl.ripplesTarget);
-    const label = `LEVEL ${lvl.id} • RIPPLES CANCELLED: ${cancelled}/${lvl.ripplesTarget}`;
-    const pillW = 276;
+    const lockedNodes = state.nodes.filter((n) => n.phase === n.targetPhase).length;
+    const networkPart =
+      state.nodes.length >= 3 ? ` • NETWORK: ${lockedNodes}/${state.nodes.length}` : "";
+    const label = `LEVEL ${lvl.id} • RIPPLES: ${cancelled}/${lvl.ripplesTarget}${networkPart}`;
+    const pillW = state.nodes.length >= 3 ? 330 : 276;
     const pillX = (WORLD_WIDTH - pillW) / 2;
     const pillY = 14;
 
