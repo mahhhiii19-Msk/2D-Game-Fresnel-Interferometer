@@ -99,9 +99,9 @@ body {
 .hud-meters {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex: 1;
-  max-width: 600px;
+  max-width: 690px;
 }
 
 .meter-card {
@@ -119,7 +119,23 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 92px;
+  min-width: 88px;
+}
+
+.meter-sub {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.meter-sub.aligned {
+  color: var(--accent-teal);
+}
+
+.meter-sub.clashing {
+  color: var(--accent-danger);
 }
 
 .meter-header {

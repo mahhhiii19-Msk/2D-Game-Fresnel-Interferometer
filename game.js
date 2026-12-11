@@ -18,6 +18,8 @@
   const resonanceValueEl = document.getElementById("resonanceValue");
   const resonanceBarEl = document.getElementById("resonanceBar");
   const alignmentBadgeEl = document.getElementById("alignmentBadge");
+  const alignmentStatusEl = document.getElementById("alignmentStatus");
+  const ripplesBadgeEl = document.getElementById("ripplesBadge");
 
   const startBtn = document.getElementById("startBtn");
   const restartBtn = document.getElementById("restartBtn");
@@ -54,7 +56,11 @@
       stormIntensity: 0,
       nodeTargets: [1, 2],
       nodeStart: [0, 0],
-      driftInterval: 0 // No phase drift on Level 1
+      driftInterval: 0, // No phase drift on Level 1
+      ripplesTarget: 3,
+      rippleSpawnInterval: 4.2,
+      rippleSpeed: 68,
+      shiftCost: 2.5
     },
     {
       id: 2,
@@ -67,7 +73,11 @@
       stormIntensity: 0,
       nodeTargets: [2, 3],
       nodeStart: [0, 1],
-      driftInterval: 0
+      driftInterval: 0,
+      ripplesTarget: 4,
+      rippleSpawnInterval: 3.8,
+      rippleSpeed: 76,
+      shiftCost: 3.0
     },
     {
       id: 3,
@@ -80,7 +90,11 @@
       stormIntensity: 0.15,
       nodeTargets: [3, 1],
       nodeStart: [1, 3],
-      driftInterval: 11 // Nodes subtly drift after 11s
+      driftInterval: 11, // Nodes subtly drift after 11s
+      ripplesTarget: 5,
+      rippleSpawnInterval: 3.5,
+      rippleSpeed: 84,
+      shiftCost: 3.2
     },
     {
       id: 4,
@@ -93,7 +107,11 @@
       stormIntensity: 0.65,
       nodeTargets: [2, 2],
       nodeStart: [0, 3],
-      driftInterval: 8.5
+      driftInterval: 8.5,
+      ripplesTarget: 6,
+      rippleSpawnInterval: 3.2,
+      rippleSpeed: 92,
+      shiftCost: 3.5
     },
     {
       id: 5,
@@ -106,7 +124,11 @@
       stormIntensity: 0.9,
       nodeTargets: [1, 3],
       nodeStart: [3, 0],
-      driftInterval: 7.0
+      driftInterval: 7.0,
+      ripplesTarget: 7,
+      rippleSpawnInterval: 2.9,
+      rippleSpeed: 100,
+      shiftCost: 3.8
     }
   ];
 
@@ -188,6 +210,14 @@
     driftTimer: 0,
     floatingTexts: [],
 
+    // Phase 3: Destructive ripples & coastal channel defense
+    ripples: [],
+    cancelPulses: [],
+    ripplesCancelled: 0,
+    rippleSpawnTimer: 1.5,
+    cancelCooldown: 0,
+    feedbackFlash: { color: "", alpha: 0 },
+
     player: {
       x: 340,
       y: 390,
@@ -254,6 +284,12 @@
     state.resonance = 0;
     state.driftTimer = 0;
     state.floatingTexts = [];
+    state.ripples = [];
+    state.cancelPulses = [];
+    state.ripplesCancelled = 0;
+    state.rippleSpawnTimer = 1.6;
+    state.cancelCooldown = 0;
+    state.feedbackFlash = { color: "", alpha: 0 };
 
     // Reset player on stepping rock near Splitter A
     state.player.x = 325;
@@ -298,8 +334,8 @@
     winTitleEl.textContent = `Level ${lvl.id} Stabilized!`;
     winMessageEl.textContent =
       state.currentLevelIndex < LEVELS.length - 1
-        ? `${lvl.name} interferometer locked at 100% resonance with ${Math.ceil(state.energy)}% energy remaining.`
-        : `All coastal beacons are synchronized! The Final Beacon shines across the sea.`;
+        ? `${lvl.name} locked at 100% resonance! Cancelled ${state.ripplesCancelled} destructive ripples with ${Math.ceil(state.energy)}% energy remaining.`
+        : `All coastal beacons are synchronized! Cancelled ${state.ripplesCancelled} ripples to protect the Final Beacon.`;
 
     nextLevelBtn.style.display =
       state.currentLevelIndex < LEVELS.length - 1 ? "inline-flex" : "none";
@@ -333,24 +369,31 @@
   // --------------------------------------------------------------------------
   // 6. Interferometer Tuning & Alignment Math
   // --------------------------------------------------------------------------
-  function tuneNode(node) {
+  function tuneNode(node, delta = 1) {
     if (state.mode !== "playing") return;
 
-    node.phase = (node.phase + 1) % 4;
+    const lvl = LEVELS[state.currentLevelIndex];
+    node.phase = (node.phase + delta + 4) % 4;
+
+    // Phase 3: Shifting a wave-splitter consumes Prism Energy
+    state.energy = Math.max(0, state.energy - lvl.shiftCost);
     updateAlignment();
 
     const isMatched = node.phase === node.targetPhase;
+    const posNum = node.phase + 1;
     addFloatingText(
       node.x,
-      node.y - 34,
-      isMatched ? `${node.label} LOCKED` : `${node.label}: Phase ${node.phase * 90}°`,
+      node.y - 36,
+      isMatched
+        ? `${node.label} Pos ${posNum}/4 ALIGNED (-${lvl.shiftCost}%)`
+        : `${node.label} Pos ${posNum}/4 (-${lvl.shiftCost}%)`,
       isMatched ? "#2be4b8" : "#38f2ff"
     );
 
-    // Small energy bonus on exact lock to reward skillful management
-    if (isMatched) {
-      state.energy = Math.min(100, state.energy + 3.5);
+    if (state.alignment === 100) {
+      state.feedbackFlash = { color: "#2be4b8", alpha: 0.22 };
     }
+    updateHUD();
   }
 
   function updateAlignment() {
@@ -397,12 +440,20 @@
       if (state.mode === "playing") e.preventDefault();
     }
 
-    // Tune nearest wave-splitter node with E
-    if (code === "KeyE" && !e.repeat && state.mode === "playing") {
-      const nearest = findNearestNodeInRange(82);
+    // Shift nearest wave-splitter node forward (E) or backward (Q)
+    if ((code === "KeyE" || code === "KeyQ") && !e.repeat && state.mode === "playing") {
+      const nearest = findNearestNodeInRange(92);
       if (nearest) {
-        tuneNode(nearest);
+        tuneNode(nearest, code === "KeyE" ? 1 : -1);
       }
+    }
+
+    // Quick-shift Splitter A (1) or Splitter B (2) from anywhere
+    if (code === "Digit1" && !e.repeat && state.mode === "playing") {
+      tuneNode(state.nodes[0], 1);
+    }
+    if (code === "Digit2" && !e.repeat && state.mode === "playing") {
+      tuneNode(state.nodes[1], 1);
     }
 
     // Quick restart with R
@@ -438,7 +489,7 @@
       const dx = pos.x - node.x;
       const dy = pos.y - node.y;
       if (Math.hypot(dx, dy) <= node.radius + 14) {
-        tuneNode(node);
+        tuneNode(node, e.shiftKey ? -1 : 1);
         break;
       }
     }
@@ -541,9 +592,14 @@
       if (ft.life <= 0) state.floatingTexts.splice(i, 1);
     }
 
+    if (state.feedbackFlash.alpha > 0) {
+      state.feedbackFlash.alpha = Math.max(0, state.feedbackFlash.alpha - dt * 0.8);
+    }
+
     if (state.mode !== "playing") return;
 
     updatePlayer(dt);
+    updateRipples(dt, lvl);
     updateResources(dt, lvl);
     updateHUD();
   }
@@ -610,6 +666,89 @@
     }
   }
 
+  // Narrow coastal channels vulnerable to destructive ripples
+  const COASTAL_CHANNELS = [
+    { id: "α", x: 472, y: 474, label: "Channel α" },
+    { id: "β", x: 880, y: 474, label: "Channel β" }
+  ];
+
+  function updateRipples(dt, lvl) {
+    // Spawn destructive ripples moving from open sea toward narrow coastal channels
+    state.rippleSpawnTimer -= dt;
+    if (state.rippleSpawnTimer <= 0) {
+      state.rippleSpawnTimer = lvl.rippleSpawnInterval;
+      const targetChannel = COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
+      state.ripples.push({
+        x: WORLD_WIDTH + 18,
+        y: 474 + (Math.random() * 16 - 8),
+        targetX: targetChannel.x,
+        channelLabel: targetChannel.label,
+        speed: lvl.rippleSpeed,
+        radius: 14,
+        cancelled: false
+      });
+    }
+
+    // Fire constructive cancellation pulse when interferometer is aligned (100%)
+    state.cancelCooldown = Math.max(0, state.cancelCooldown - dt);
+    if (state.alignment === 100 && state.ripples.length > 0 && state.cancelCooldown <= 0) {
+      // Target the ripple closest to a coastal channel
+      const target = state.ripples[0];
+      state.cancelCooldown = 1.15;
+      state.cancelPulses.push({
+        x: state.receiver.x,
+        y: state.receiver.y,
+        targetRipple: target,
+        speed: 440
+      });
+    }
+
+    // Move cancellation pulses toward target ripples
+    for (let i = state.cancelPulses.length - 1; i >= 0; i--) {
+      const pulse = state.cancelPulses[i];
+      const ripple = pulse.targetRipple;
+      if (!ripple || ripple.cancelled) {
+        state.cancelPulses.splice(i, 1);
+        continue;
+      }
+
+      const dx = ripple.x - pulse.x;
+      const dy = ripple.y - pulse.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 18) {
+        ripple.cancelled = true;
+        state.ripplesCancelled += 1;
+        state.resonance = Math.min(100, state.resonance + 15);
+        state.energy = Math.min(100, state.energy + 2.5);
+        state.feedbackFlash = { color: "#2be4b8", alpha: 0.25 };
+        addFloatingText(ripple.x, ripple.y - 24, "Ripple Cancelled!", "#2be4b8");
+        state.cancelPulses.splice(i, 1);
+      } else {
+        pulse.x += (dx / dist) * pulse.speed * dt;
+        pulse.y += (dy / dist) * pulse.speed * dt;
+      }
+    }
+
+    // Move destructive ripples toward their coastal channel
+    for (let i = state.ripples.length - 1; i >= 0; i--) {
+      const r = state.ripples[i];
+      if (r.cancelled) {
+        state.ripples.splice(i, 1);
+        continue;
+      }
+
+      r.x -= r.speed * dt;
+      if (r.x <= r.targetX) {
+        // Destructive ripple breached the coastal channel!
+        state.energy = Math.max(0, state.energy - 10);
+        state.resonance = Math.max(0, state.resonance - 6);
+        state.feedbackFlash = { color: "#ff5c77", alpha: 0.35 };
+        addFloatingText(r.targetX, r.y - 26, `${r.channelLabel} Breach! -10%`, "#ff5c77");
+        state.ripples.splice(i, 1);
+      }
+    }
+  }
+
   function updateResources(dt, lvl) {
     // Optional phase drift on harder levels (Levels 3-5)
     if (lvl.driftInterval > 0) {
@@ -636,7 +775,7 @@
       state.resonance = Math.max(0, state.resonance - 4.5 * dt);
     }
 
-    if (state.resonance >= 100) {
+    if (state.resonance >= 100 && state.ripplesCancelled >= lvl.ripplesTarget) {
       triggerWin();
     } else if (state.energy <= 0) {
       triggerLose();
@@ -644,6 +783,7 @@
   }
 
   function updateHUD() {
+    const lvl = LEVELS[state.currentLevelIndex];
     const energyPct = Math.max(0, Math.min(100, state.energy));
     const resPct = Math.max(0, Math.min(100, state.resonance));
 
@@ -656,7 +796,26 @@
 
     alignmentBadgeEl.textContent = `${state.alignment}%`;
     alignmentBadgeEl.style.color =
-      state.alignment === 100 ? "#2be4b8" : state.alignment >= 70 ? "#ffb84d" : "#38f2ff";
+      state.alignment === 100 ? "#2be4b8" : state.alignment >= 70 ? "#ffb84d" : "#ff5c77";
+
+    if (alignmentStatusEl) {
+      alignmentStatusEl.classList.remove("aligned", "clashing");
+      if (state.alignment === 100) {
+        alignmentStatusEl.textContent = "CONSTRUCTIVE";
+        alignmentStatusEl.classList.add("aligned");
+      } else if (state.alignment >= 70) {
+        alignmentStatusEl.textContent = "PARTIAL";
+      } else {
+        alignmentStatusEl.textContent = "DESTRUCTIVE";
+        alignmentStatusEl.classList.add("clashing");
+      }
+    }
+
+    if (ripplesBadgeEl) {
+      ripplesBadgeEl.textContent = `${state.ripplesCancelled} / ${lvl.ripplesTarget}`;
+      ripplesBadgeEl.style.color =
+        state.ripplesCancelled >= lvl.ripplesTarget ? "#2be4b8" : "#38f2ff";
+    }
   }
 
   // --------------------------------------------------------------------------
@@ -669,13 +828,16 @@
     drawDistantCoast();
     drawLighthouse(lvl);
     drawOceanWaves(lvl);
+    drawCoastalChannels();
     drawPlatforms();
     drawInterferometerBeams();
     drawEmitterAndReceiver();
     drawWaveSplitterNodes();
+    drawRipplesAndPulses();
     drawPlayer();
     drawAtmosphere(lvl);
     drawFloatingTexts();
+    drawFeedbackFlash();
   }
 
   function drawSkyAndStars(lvl) {
@@ -1018,23 +1180,62 @@
     const beamColorB =
       nodeB.phase === nodeB.targetPhase ? "#2be4b8" : "rgba(56, 242, 255, 0.72)";
     const finalColor =
-      align === 100 ? "#2be4b8" : align >= 70 ? "#ffb84d" : "rgba(56, 242, 255, 0.55)";
+      align === 100 ? "#2be4b8" : align >= 70 ? "#ffb84d" : "#ff5c77";
 
     // Emitter -> Splitter A & Splitter B
-    drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase);
-    drawWaveBeam(state.emitter, nodeB, beamColorB, nodeB.phase);
+    drawWaveBeam(state.emitter, nodeA, beamColorA, nodeA.phase, true);
+    drawWaveBeam(state.emitter, nodeB, beamColorB, nodeB.phase, true);
+
+    // Phase 3: Cross-interference link between Splitter A & Splitter B
+    drawWaveBeam(
+      nodeA,
+      nodeB,
+      align === 100 ? "rgba(43, 228, 184, 0.75)" : "rgba(56, 242, 255, 0.35)",
+      (nodeA.phase + nodeB.phase) % 4,
+      false
+    );
 
     // Splitter A & Splitter B -> Receiver
-    drawWaveBeam(nodeA, state.receiver, finalColor, nodeA.phase);
-    drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase);
+    drawWaveBeam(nodeA, state.receiver, finalColor, nodeA.phase, true);
+    drawWaveBeam(nodeB, state.receiver, finalColor, nodeB.phase, true);
+
+    // Phase 3: Constructive vs Destructive Interference Visual at Receiver
+    ctx.save();
+    if (align === 100) {
+      // Constructive resonance rings
+      for (let i = 0; i < 2; i++) {
+        const r = 24 + ((state.time * 34 + i * 20) % 40);
+        const alpha = 1 - (r - 24) / 40;
+        ctx.strokeStyle = `rgba(43, 228, 184, ${(alpha * 0.75).toFixed(2)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(state.receiver.x, state.receiver.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (align < 70) {
+      // Destructive clash spikes
+      ctx.strokeStyle = "rgba(255, 92, 119, 0.75)";
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 6; i++) {
+        const ang = state.time * 3 + (i * Math.PI) / 3;
+        const inner = 18;
+        const outer = 28 + Math.sin(state.time * 14 + i) * 5;
+        ctx.beginPath();
+        ctx.moveTo(state.receiver.x + Math.cos(ang) * inner, state.receiver.y + Math.sin(ang) * inner);
+        ctx.lineTo(state.receiver.x + Math.cos(ang) * outer, state.receiver.y + Math.sin(ang) * outer);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
-  function drawWaveBeam(from, to, color, phaseIndex) {
+  function drawWaveBeam(from, to, color, phaseIndex, withPackets) {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dist = Math.hypot(dx, dy);
     const angle = Math.atan2(dy, dx);
     const phaseShift = phaseIndex * (Math.PI / 2);
+    const amp = state.alignment === 100 ? 10 : state.alignment < 70 ? 6 : 8;
 
     ctx.save();
     ctx.translate(from.x, from.y);
@@ -1043,7 +1244,7 @@
     // Outer glow line
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.28;
-    ctx.lineWidth = 7;
+    ctx.lineWidth = state.alignment === 100 ? 8 : 6;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(dist, 0);
@@ -1056,11 +1257,24 @@
     const step = 8;
     for (let x = 0; x <= dist; x += step) {
       const env = Math.sin((x / dist) * Math.PI); // Taper at endpoints
-      const y = Math.sin(x * 0.055 - state.time * 7 + phaseShift) * 8 * env;
+      const jitter = state.alignment < 70 ? Math.sin(x * 0.23 + state.time * 19) * 2.5 : 0;
+      const y = (Math.sin(x * 0.055 - state.time * 7 + phaseShift) * amp + jitter) * env;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
+
+    // Phase 3: Traveling wave-packet photon along the beam
+    if (withPackets) {
+      const t = (state.time * 0.65 + phaseIndex * 0.25) % 1;
+      const px = t * dist;
+      const py = Math.sin(px * 0.055 - state.time * 7 + phaseShift) * amp * Math.sin(t * Math.PI);
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
@@ -1180,16 +1394,24 @@
       );
       ctx.fill();
 
-      // Label & interaction prompt
+      // Label, Position & Alignment Status
       ctx.textAlign = "center";
       ctx.font = "700 11px Segoe UI, sans-serif";
       ctx.fillStyle = matched ? "#2be4b8" : "#e6f4ff";
-      ctx.fillText(`${node.label} (${node.phase * 90}°)`, node.x, node.y - 34);
+      ctx.fillText(
+        `${node.label} • Pos ${node.phase + 1}/4 (${node.phase * 90}°)`,
+        node.x,
+        node.y - 36
+      );
+
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.fillStyle = matched ? "#2be4b8" : "#ffb84d";
+      ctx.fillText(matched ? "ALIGNED" : "OFFSET", node.x, node.y - 49);
 
       if (state.mode === "playing" && (nearest === node || node.hovered)) {
         ctx.font = "600 10px Segoe UI, sans-serif";
         ctx.fillStyle = "#ffb84d";
-        ctx.fillText("[E] or Click to Tune", node.x, node.y + 42);
+        ctx.fillText("[Q]/[E] or Click to Shift", node.x, node.y + 42);
       }
 
       ctx.restore();
@@ -1267,6 +1489,73 @@
       }
       ctx.stroke();
     }
+  }
+
+  function drawCoastalChannels() {
+    ctx.save();
+    for (const ch of COASTAL_CHANNELS) {
+      // Channel warning buoy / marker gate
+      const pulse = 0.45 + 0.3 * Math.sin(state.time * 3.5);
+      ctx.strokeStyle = `rgba(255, 184, 77, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ch.x - 10, 460);
+      ctx.lineTo(ch.x, 444);
+      ctx.lineTo(ch.x + 10, 460);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.font = "700 9px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255, 200, 115, 0.8)";
+      ctx.fillText(ch.label.toUpperCase(), ch.x, 440);
+    }
+    ctx.restore();
+  }
+
+  function drawRipplesAndPulses() {
+    ctx.save();
+    // Destructive ripples moving toward coastal channels
+    for (const r of state.ripples) {
+      const ring = r.radius + Math.sin(state.time * 8) * 2.5;
+      const grad = ctx.createRadialGradient(r.x, r.y, 2, r.x, r.y, ring + 8);
+      grad.addColorStop(0, "rgba(255, 92, 119, 0.9)");
+      grad.addColorStop(0.6, "rgba(255, 92, 119, 0.35)");
+      grad.addColorStop(1, "rgba(255, 92, 119, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, ring + 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Jagged destructive wavefront arc
+      ctx.strokeStyle = "#ff5c77";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, ring, Math.PI * 0.65, Math.PI * 1.35);
+      ctx.stroke();
+    }
+
+    // Constructive wave-cancelling pulses
+    for (const pulse of state.cancelPulses) {
+      ctx.fillStyle = "#2be4b8";
+      ctx.shadowColor = "#2be4b8";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(pulse.x, pulse.y, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  }
+
+  function drawFeedbackFlash() {
+    if (state.feedbackFlash.alpha <= 0) return;
+    ctx.save();
+    ctx.strokeStyle = state.feedbackFlash.color;
+    ctx.globalAlpha = state.feedbackFlash.alpha;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, WORLD_WIDTH - 10, WORLD_HEIGHT - 10);
+    ctx.restore();
   }
 
   function drawFloatingTexts() {

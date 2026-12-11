@@ -42,6 +42,13 @@
         <div class="meter-card meter-compact">
           <span class="meter-label">Alignment</span>
           <span class="meter-badge" id="alignmentBadge">0%</span>
+          <span class="meter-sub" id="alignmentStatus">OFFSET</span>
+        </div>
+
+        <div class="meter-card meter-compact">
+          <span class="meter-label">Ripples</span>
+          <span class="meter-badge" id="ripplesBadge">0 / 3</span>
+          <span class="meter-sub">CANCELLED</span>
         </div>
       </div>
 
@@ -59,12 +66,12 @@
         <!-- Start Overlay -->
         <div class="overlay" id="startOverlay">
           <div class="overlay-card">
-            <span class="overlay-tag">PHASE 1 • RESOURCE MANAGEMENT • HARD</span>
+            <span class="overlay-tag">PHASE 3 • INTERFEROMETER CONTROL • HARD</span>
             <h2>Beacon Prism Interferometer</h2>
             <p>
-              Stabilize the coastal lighthouse interferometer before Prism Energy drains.
-              Move across the rocky platforms and tune both wave-splitter nodes into
-              constructive resonance.
+              Shift both wave-splitters into constructive alignment to cancel incoming
+              destructive ripples before they breach the coastal channels. Each shift
+              consumes Prism Energy—manage your resources carefully!
             </p>
             <div class="overlay-actions">
               <button id="overlayStartBtn" class="btn btn-primary btn-lg" type="button">Start Game</button>
@@ -127,8 +134,8 @@
       <section class="controls-legend" aria-label="Keyboard and Mouse Controls">
         <div class="control-item"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
         <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd> Jump</div>
-        <div class="control-item"><kbd>E</kbd> Tune Nearby Node</div>
-        <div class="control-item"><kbd>Click</kbd> Tune Splitter Node</div>
+        <div class="control-item"><kbd>Q</kbd>/<kbd>E</kbd> Shift Node</div>
+        <div class="control-item"><kbd>Click</kbd> Shift Splitter</div>
         <div class="control-item"><kbd>R</kbd> Restart</div>
       </section>
     </footer>
