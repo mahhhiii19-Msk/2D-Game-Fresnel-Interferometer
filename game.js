@@ -74,21 +74,24 @@
     {
       id: 2,
       name: "Sea-Fog Challenge",
-      description: "Dense coastal fog dampens beam transmission.",
-      energyDrain: 3.2,
-      misalignPenalty: 2.6,
+      description: "Stormy sea-fog refraction bands and trailing shadow hazard.",
+      energyDrain: 3.0,
+      misalignPenalty: 2.5,
       energyRecovery: 4.8,
-      rippleReward: 7.0,
+      rippleReward: 7.5,
       chargeRate: 16,
-      fogIntensity: 0.52,
-      stormIntensity: 0,
+      fogIntensity: 0.42,
+      stormIntensity: 0.45,
+      hasFogBands: true,
+      shadowHazard: true,
+      singleChannelOnly: false,
       nodeTargets: [2, 3],
       nodeStart: [0, 1],
       driftInterval: 0,
-      ripplesTarget: 4,
-      rippleSpawnInterval: 3.8,
-      rippleSpeed: 76,
-      shiftCost: 3.0
+      ripplesTarget: 3,
+      rippleSpawnInterval: 3.4,
+      rippleSpeed: 82,
+      shiftCost: 3.5
     },
     {
       id: 3,
@@ -237,6 +240,16 @@
     energyRecovered: 0,
     feedbackFlash: { color: "", alpha: 0 },
 
+    // Phase 7: Sea-fog refraction bands & 3-second trailing shadow hazard
+    levelTime: 0,
+    fogBands: [],
+    fogApproachingChannel: false,
+    playerHistory: [],
+    shadowPos: null,
+    shadowActive: false,
+    shadowNear: false,
+    shadowHazardWarned: false,
+
     player: {
       x: 340,
       y: 390,
@@ -318,6 +331,21 @@
     state.energyRecovered = 0;
     state.feedbackFlash = { color: "", alpha: 0 };
 
+    // Phase 7: Reset fog bands & trailing shadow hazard
+    state.levelTime = 0;
+    state.fogApproachingChannel = false;
+    state.fogBands = lvl.hasFogBands
+      ? [
+          { x: 960, y: 245, w: 175, h: 240, vx: -54, phase: 0 },
+          { x: 420, y: 270, w: 150, h: 220, vx: -42, phase: 2.1 }
+        ]
+      : [];
+    state.playerHistory = [];
+    state.shadowPos = null;
+    state.shadowActive = false;
+    state.shadowNear = false;
+    state.shadowHazardWarned = false;
+
     // Reset player on stepping rock near Splitter A
     state.player.x = 325;
     state.player.y = 395;
@@ -386,10 +414,12 @@
     showOverlay(winOverlay);
   }
 
-  function triggerLose() {
+  function triggerLose(customMessage) {
     state.mode = "lost";
     const lvl = LEVELS[state.currentLevelIndex];
-    loseMessageEl.textContent = `Prism Energy depleted on ${lvl.name}. Tune both wave-splitters quickly to sustain resonance.`;
+    loseMessageEl.textContent =
+      customMessage ||
+      `Prism Energy depleted on ${lvl.name}. Tune both wave-splitters quickly to sustain resonance.`;
     showOverlay(loseOverlay);
   }
 
@@ -672,10 +702,83 @@
 
     if (state.mode !== "playing") return;
 
+    state.levelTime += dt;
     updatePlayer(dt);
+    updateFogAndShadow(dt, lvl);
     updateRipples(dt, lvl);
     updateResources(dt, lvl);
     updateHUD();
+  }
+
+  function updateFogAndShadow(dt, lvl) {
+    // 1. Moving sea-fog refraction bands (Level 2+)
+    state.fogApproachingChannel = false;
+    if (lvl.hasFogBands && state.fogBands.length > 0) {
+      for (const band of state.fogBands) {
+        band.x += band.vx * dt;
+        if (band.x + band.w < -40) {
+          band.x = WORLD_WIDTH + 60;
+        }
+
+        // Check if fog band is approaching or crossing a coastal channel
+        for (const ch of COASTAL_CHANNELS) {
+          if (band.x < ch.x + 130 && band.x + band.w > ch.x - 40) {
+            state.fogApproachingChannel = true;
+          }
+        }
+      }
+    }
+
+    // 2. Trailing Shadow Hazard (3-second delay)
+    if (!lvl.shadowHazard) return;
+
+    const p = state.player;
+    state.playerHistory.push({ x: p.x, y: p.y, t: state.levelTime });
+
+    // Trim history older than 4.5 seconds
+    const cutoff = state.levelTime - 4.5;
+    while (state.playerHistory.length > 0 && state.playerHistory[0].t < cutoff) {
+      state.playerHistory.shift();
+    }
+
+    const targetTime = state.levelTime - 3.0;
+    if (targetTime >= 0 && state.playerHistory.length > 0) {
+      // Find closest sample to 3 seconds ago
+      let delayed = state.playerHistory[0];
+      for (let i = 0; i < state.playerHistory.length; i++) {
+        if (state.playerHistory[i].t <= targetTime) {
+          delayed = state.playerHistory[i];
+        } else {
+          break;
+        }
+      }
+      state.shadowPos = { x: delayed.x, y: delayed.y };
+      state.shadowActive = true;
+
+      const px = p.x + p.w / 2;
+      const py = p.y + p.h / 2;
+      const sx = state.shadowPos.x + p.w / 2;
+      const sy = state.shadowPos.y + p.h / 2;
+      const dist = Math.hypot(px - sx, py - sy);
+
+      state.shadowNear = dist < 115;
+
+      // Feedback when shadow enters lower hazard/channel zone
+      if (state.shadowPos.y > 410 && !state.shadowHazardWarned) {
+        state.shadowHazardWarned = true;
+        addFloatingText(sx, sy - 26, "Shadow in Hazard Zone!", "#c77dff");
+      } else if (state.shadowPos.y <= 390) {
+        state.shadowHazardWarned = false;
+      }
+
+      // Fair collision check (inner radius 18px)
+      if (dist < 18) {
+        state.feedbackFlash = { color: "#c77dff", alpha: 0.45 };
+        triggerLose(
+          "Caught by your 3-second Trailing Shadow Hazard! Keep moving across platforms to outpace it."
+        );
+      }
+    }
   }
 
   function updatePlayer(dt) {
@@ -1056,6 +1159,8 @@
     drawRipplesAndPulses();
     drawPlayer();
     drawAtmosphere(lvl);
+    drawFogBands(lvl);
+    drawShadowHazard(lvl);
     drawChallengeProgress(lvl);
     drawFloatingTexts();
     drawFeedbackFlash();
@@ -1471,7 +1576,8 @@
     ctx.lineTo(dist, 0);
     ctx.stroke();
 
-    // Animated sinusoidal wave interference path
+    // Animated sinusoidal wave interference path (with sea-fog refraction distortion)
+    const lvl = LEVELS[state.currentLevelIndex];
     ctx.globalAlpha = 0.95;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -1479,7 +1585,17 @@
     for (let x = 0; x <= dist; x += step) {
       const env = Math.sin((x / dist) * Math.PI); // Taper at endpoints
       const jitter = state.alignment < 70 ? Math.sin(x * 0.23 + state.time * 19) * 2.5 : 0;
-      const y = (Math.sin(x * 0.055 - state.time * 7 + phaseShift) * amp + jitter) * env;
+      let fogDistort = 0;
+      if (lvl.hasFogBands) {
+        const worldX = from.x + Math.cos(angle) * x;
+        for (const band of state.fogBands) {
+          if (worldX >= band.x && worldX <= band.x + band.w) {
+            fogDistort = Math.sin(worldX * 0.14 + state.time * 15) * 5.5;
+            break;
+          }
+        }
+      }
+      const y = (Math.sin(x * 0.055 - state.time * 7 + phaseShift) * amp + jitter + fogDistort) * env;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -1710,6 +1826,107 @@
       }
       ctx.stroke();
     }
+  }
+
+  function drawFogBands(lvl) {
+    if (!lvl.hasFogBands || state.fogBands.length === 0) return;
+
+    ctx.save();
+    for (const band of state.fogBands) {
+      const grad = ctx.createLinearGradient(band.x, 0, band.x + band.w, 0);
+      grad.addColorStop(0, "rgba(155, 215, 240, 0)");
+      grad.addColorStop(0.35, "rgba(155, 215, 240, 0.22)");
+      grad.addColorStop(0.65, "rgba(185, 235, 255, 0.26)");
+      grad.addColorStop(1, "rgba(155, 215, 240, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(band.x, band.y, band.w, band.h);
+
+      // Shimmering refraction edge lines
+      ctx.strokeStyle = "rgba(120, 235, 255, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let y = band.y; y <= band.y + band.h; y += 14) {
+        const rx = band.x + band.w * 0.5 + Math.sin(y * 0.06 + state.time * 3 + band.phase) * 14;
+        if (y === band.y) ctx.moveTo(rx, y);
+        else ctx.lineTo(rx, y);
+      }
+      ctx.stroke();
+    }
+
+    // Clear warning when fog band approaches/crosses the ocean channel
+    if (state.mode === "playing" && state.fogApproachingChannel) {
+      const pulse = 0.6 + 0.4 * Math.sin(state.time * 8);
+      ctx.globalAlpha = pulse;
+      ctx.font = "700 10px Segoe UI, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#8be9fd";
+      ctx.fillText("⚠ SEA-FOG REFRACTION IN CHANNEL", 18, 28);
+    }
+    ctx.restore();
+  }
+
+  function drawShadowHazard(lvl) {
+    if (!lvl.shadowHazard || state.mode !== "playing") return;
+
+    ctx.save();
+    if (!state.shadowActive) {
+      // 3-second formation countdown ring at starting rock
+      const remaining = Math.max(0, 3.0 - state.levelTime);
+      ctx.strokeStyle = "rgba(199, 125, 255, 0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(339, 416, 18 + Math.sin(state.time * 6) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "700 10px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#d8a8ff";
+      ctx.fillText(`SHADOW ECHO: ${remaining.toFixed(1)}s`, 339, 386);
+      ctx.restore();
+      return;
+    }
+
+    const sx = state.shadowPos.x + state.player.w / 2;
+    const sy = state.shadowPos.y + state.player.h / 2;
+
+    // Approaching warning aura
+    if (state.shadowNear) {
+      const warnPulse = 24 + Math.sin(state.time * 12) * 4;
+      ctx.strokeStyle = "rgba(255, 92, 119, 0.85)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, warnPulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "800 10px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff5c77";
+      ctx.fillText("SHADOW APPROACHING!", sx, sy - 30);
+    }
+
+    // Trailing shadow silhouette
+    const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 26);
+    glow.addColorStop(0, "rgba(157, 78, 221, 0.75)");
+    glow.addColorStop(1, "rgba(157, 78, 221, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(24, 12, 42, 0.9)";
+    ctx.strokeStyle = "#c77dff";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(sx - 10, sy - 6, 20, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(sx, sy - 13, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   function drawCoastalChannels() {
