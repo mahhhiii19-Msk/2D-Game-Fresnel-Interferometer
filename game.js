@@ -171,19 +171,32 @@
     {
       id: 5,
       name: "Final Beacon",
-      description: "Full-power Fresnel resonance under maximum storm load.",
-      energyDrain: 5.6,
-      misalignPenalty: 4.2,
+      description: "Full-power Fresnel resonance under maximum coastal storm load.",
+      theme: "final",
+      hasGiantBeacon: true,
+      energyDrain: 4.1,
+      misalignPenalty: 3.3,
+      energyRecovery: 4.0,
+      rippleReward: 6.0,
       chargeRate: 13,
-      fogIntensity: 0.42,
-      stormIntensity: 0.9,
-      nodeTargets: [1, 3],
-      nodeStart: [3, 0],
-      driftInterval: 7.0,
-      ripplesTarget: 7,
-      rippleSpawnInterval: 2.9,
-      rippleSpeed: 100,
-      shiftCost: 3.8
+      fogIntensity: 0.45,
+      stormIntensity: 0.95,
+      hasFogBands: true,
+      shadowHazard: true,
+      hasLightning: true,
+      hasStormInterference: true,
+      hasStormSurvival: true,
+      singleChannelOnly: false,
+      channelCount: 3,
+      nodeCount: 4,
+      nodeTargets: [1, 3, 0, 2],
+      nodeStart: [3, 0, 2, 1],
+      driftInterval: 7.5,
+      ripplesTarget: 6,
+      rippleSpawnInterval: 2.6,
+      rippleSpeed: 104,
+      shiftCost: 4.2,
+      syncWindow: 3.8
     }
   ];
 
@@ -490,7 +503,10 @@
     const effBonus = efficiency * 4;
     state.score += effBonus;
 
-    winTitleEl.textContent = `Level ${lvl.id} Stabilized!`;
+    winTitleEl.textContent =
+      state.currentLevelIndex === LEVELS.length - 1
+        ? "FINAL BEACON ACTIVATED!"
+        : `Level ${lvl.id} Stabilized!`;
     winMessageEl.textContent =
       state.currentLevelIndex < LEVELS.length - 1
         ? `${lvl.name} locked! Score: ${state.score} (+${effBonus} Efficiency) • Cancelled ${state.ripplesCancelled} ripples.`
@@ -1695,6 +1711,7 @@
     drawOceanWaves(lvl);
     drawCoastalChannels();
     drawPlatforms();
+    drawGiantCentralBeacon(lvl);
     drawInterferometerBeams();
     drawEmitterAndReceiver();
     drawWaveSplitterNodes();
@@ -1725,7 +1742,11 @@
 
   function drawSkyAndStars(lvl) {
     const skyGrad = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-    if (lvl.theme === "storm") {
+    if (lvl.theme === "final") {
+      skyGrad.addColorStop(0, "#05020d");
+      skyGrad.addColorStop(0.5, "#150e2b");
+      skyGrad.addColorStop(1, "#1e2e4a");
+    } else if (lvl.theme === "storm") {
       skyGrad.addColorStop(0, "#02050d");
       skyGrad.addColorStop(0.5, "#091526");
       skyGrad.addColorStop(1, "#112840");
@@ -2309,6 +2330,85 @@
       ctx.fill();
     }
 
+    ctx.restore();
+  }
+
+  function drawGiantCentralBeacon(lvl) {
+    if (!lvl.hasGiantBeacon) return;
+
+    const cx = 578;
+    const cy = 165;
+    const alignRatio = state.alignment / 100;
+    const coreColor =
+      state.alignment === 100 ? "#2be4b8" : state.alignment >= 70 ? "#ffb84d" : "#38f2ff";
+
+    ctx.save();
+
+    // Vertical sky-beacon beam when aligned or activated
+    if (state.alignment === 100 || state.beaconActivationAnim > 0) {
+      const beamAlpha = state.beaconActivationAnim > 0 ? 0.65 : 0.28;
+      const beamGrad = ctx.createLinearGradient(cx, cy, cx, 0);
+      beamGrad.addColorStop(0, `rgba(43, 228, 184, ${beamAlpha})`);
+      beamGrad.addColorStop(1, "rgba(56, 242, 255, 0)");
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(cx - 18, 0, 36, cy);
+    }
+
+    // Energy conduit linking Splitter C to Giant Central Beacon
+    ctx.strokeStyle = coreColor;
+    ctx.globalAlpha = 0.45 + alignRatio * 0.4;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx, 295);
+    ctx.lineTo(cx, cy + 32);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Outer rotating prism rings
+    ctx.strokeStyle = "rgba(56, 242, 255, 0.45)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 44, 16, state.time * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255, 184, 77, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 44, 16, -state.time * 0.9, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Giant radial glow
+    const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 72);
+    glow.addColorStop(0, coreColor);
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant Central Beacon Crystal
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 34);
+    ctx.lineTo(cx + 24, cy);
+    ctx.lineTo(cx, cy + 34);
+    ctx.lineTo(cx - 24, cy);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner bright core facet
+    ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 18);
+    ctx.lineTo(cx + 11, cy);
+    ctx.lineTo(cx, cy + 18);
+    ctx.lineTo(cx - 11, cy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.font = "700 10px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e6f4ff";
+    ctx.fillText("GIANT CENTRAL BEACON", cx, cy - 42);
     ctx.restore();
   }
 
