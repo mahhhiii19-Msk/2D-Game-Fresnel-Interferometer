@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beacon Prism Interferometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top HUD & Action Bar -->
+    <header class="hud-bar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">◈</span>
+        <div>
+          <h1 class="brand-title">Beacon Prism Interferometer</h1>
+          <p class="brand-sub" id="hudLevelName">Level 1: Lighthouse Lens</p>
+        </div>
+      </div>
+
+      <div class="hud-meters" aria-label="Game status meters">
+        <div class="meter-card">
+          <div class="meter-header">
+            <span class="meter-label">Prism Energy</span>
+            <span class="meter-value" id="energyValue">100%</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill meter-energy" id="energyBar" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="meter-card">
+          <div class="meter-header">
+            <span class="meter-label">Beacon Resonance</span>
+            <span class="meter-value" id="resonanceValue">0%</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill meter-resonance" id="resonanceBar" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="meter-card meter-compact">
+          <span class="meter-label">Alignment</span>
+          <span class="meter-badge" id="alignmentBadge">0%</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
+        <button id="restartBtn" class="btn btn-secondary" type="button">Restart</button>
+      </div>
+    </header>
+
+    <!-- Main Single-Screen 2D Canvas Stage -->
+    <main class="stage-area">
+      <div class="canvas-wrapper">
+        <canvas id="gameCanvas" width="1120" height="560" aria-label="Beacon Prism Interferometer Game Canvas"></canvas>
+
+        <!-- Start Overlay -->
+        <div class="overlay" id="startOverlay">
+          <div class="overlay-card">
+            <span class="overlay-tag">PHASE 1 • RESOURCE MANAGEMENT • HARD</span>
+            <h2>Beacon Prism Interferometer</h2>
+            <p>
+              Stabilize the coastal lighthouse interferometer before Prism Energy drains.
+              Move across the rocky platforms and tune both wave-splitter nodes into
+              constructive resonance.
+            </p>
+            <div class="overlay-actions">
+              <button id="overlayStartBtn" class="btn btn-primary btn-lg" type="button">Start Game</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Win Overlay -->
+        <div class="overlay hidden" id="winOverlay">
+          <div class="overlay-card overlay-win">
+            <span class="overlay-tag">INTERFEROMETER LOCKED</span>
+            <h2 id="winTitle">Beacon Stabilized!</h2>
+            <p id="winMessage">Constructive interference achieved. The coastal beam is online.</p>
+            <div class="overlay-actions">
+              <button id="nextLevelBtn" class="btn btn-primary" type="button">Next Level</button>
+              <button id="winRestartBtn" class="btn btn-secondary" type="button">Replay Level</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lose Overlay -->
+        <div class="overlay hidden" id="loseOverlay">
+          <div class="overlay-card overlay-lose">
+            <span class="overlay-tag">ENERGY DEPLETED</span>
+            <h2>Beacon Signal Lost</h2>
+            <p id="loseMessage">Prism Energy dropped to zero before the interferometer stabilized.</p>
+            <div class="overlay-actions">
+              <button id="loseRestartBtn" class="btn btn-primary" type="button">Restart Level</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Level Selector & Controls Legend -->
+    <footer class="bottom-bar">
+      <section class="level-selector" aria-label="Level Selection">
+        <button class="level-btn active" data-level="0" type="button">
+          <span class="lvl-num">Level 1</span>
+          <span class="lvl-name">Lighthouse Lens</span>
+        </button>
+        <button class="level-btn" data-level="1" type="button">
+          <span class="lvl-num">Level 2</span>
+          <span class="lvl-name">Sea-Fog Challenge</span>
+        </button>
+        <button class="level-btn" data-level="2" type="button">
+          <span class="lvl-num">Level 3</span>
+          <span class="lvl-name">Prism Network</span>
+        </button>
+        <button class="level-btn" data-level="3" type="button">
+          <span class="lvl-num">Level 4</span>
+          <span class="lvl-name">Storm Channel</span>
+        </button>
+        <button class="level-btn" data-level="4" type="button">
+          <span class="lvl-num">Level 5</span>
+          <span class="lvl-name">Final Beacon</span>
+        </button>
+      </section>
+
+      <section class="controls-legend" aria-label="Keyboard and Mouse Controls">
+        <div class="control-item"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
+        <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd> Jump</div>
+        <div class="control-item"><kbd>E</kbd> Tune Nearby Node</div>
+        <div class="control-item"><kbd>Click</kbd> Tune Splitter Node</div>
+        <div class="control-item"><kbd>R</kbd> Restart</div>
+      </section>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
