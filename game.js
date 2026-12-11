@@ -331,19 +331,21 @@
     state.energyRecovered = 0;
     state.feedbackFlash = { color: "", alpha: 0 };
 
-    // Phase 7: Reset fog bands & trailing shadow hazard
+    // Phase 7 & 8: Reset 3 multi-speed fog bands & trailing shadow hazard
     state.levelTime = 0;
     state.fogApproachingChannel = false;
     state.fogBands = lvl.hasFogBands
       ? [
-          { x: 960, y: 245, w: 175, h: 240, vx: -54, phase: 0 },
-          { x: 420, y: 270, w: 150, h: 220, vx: -42, phase: 2.1 }
+          { x: 980, y: 235, w: 185, h: 245, vx: -72, phase: 0, baseOpacity: 0.24, pulseSpeed: 1.4 },
+          { x: 540, y: 265, w: 155, h: 220, vx: -46, phase: 2.1, baseOpacity: 0.2, pulseSpeed: 1.9 },
+          { x: 110, y: 250, w: 145, h: 230, vx: 32, phase: 4.2, baseOpacity: 0.18, pulseSpeed: 1.1 }
         ]
       : [];
     state.playerHistory = [];
     state.shadowPos = null;
     state.shadowActive = false;
     state.shadowNear = false;
+    state.shadowDist = 999;
     state.shadowHazardWarned = false;
 
     // Reset player on stepping rock near Splitter A
@@ -711,25 +713,27 @@
   }
 
   function updateFogAndShadow(dt, lvl) {
-    // 1. Moving sea-fog refraction bands (Level 2+)
+    // 1. Moving sea-fog refraction bands with distinct speeds (Level 2+)
     state.fogApproachingChannel = false;
     if (lvl.hasFogBands && state.fogBands.length > 0) {
       for (const band of state.fogBands) {
         band.x += band.vx * dt;
-        if (band.x + band.w < -40) {
-          band.x = WORLD_WIDTH + 60;
+        if (band.vx < 0 && band.x + band.w < -40) {
+          band.x = WORLD_WIDTH + 40;
+        } else if (band.vx > 0 && band.x > WORLD_WIDTH + 40) {
+          band.x = -band.w - 40;
         }
 
         // Check if fog band is approaching or crossing a coastal channel
         for (const ch of COASTAL_CHANNELS) {
-          if (band.x < ch.x + 130 && band.x + band.w > ch.x - 40) {
+          if (band.x < ch.x + 140 && band.x + band.w > ch.x - 50) {
             state.fogApproachingChannel = true;
           }
         }
       }
     }
 
-    // 2. Trailing Shadow Hazard (3-second delay)
+    // 2. Trailing Shadow Hazard (3-second interpolated delay)
     if (!lvl.shadowHazard) return;
 
     const p = state.player;
@@ -743,16 +747,21 @@
 
     const targetTime = state.levelTime - 3.0;
     if (targetTime >= 0 && state.playerHistory.length > 0) {
-      // Find closest sample to 3 seconds ago
-      let delayed = state.playerHistory[0];
-      for (let i = 0; i < state.playerHistory.length; i++) {
-        if (state.playerHistory[i].t <= targetTime) {
-          delayed = state.playerHistory[i];
-        } else {
+      // Linearly interpolate between samples bracketing targetTime
+      let delayedX = state.playerHistory[0].x;
+      let delayedY = state.playerHistory[0].y;
+      for (let i = 0; i < state.playerHistory.length - 1; i++) {
+        const a = state.playerHistory[i];
+        const b = state.playerHistory[i + 1];
+        if (a.t <= targetTime && b.t >= targetTime) {
+          const span = Math.max(0.0001, b.t - a.t);
+          const frac = (targetTime - a.t) / span;
+          delayedX = a.x + (b.x - a.x) * frac;
+          delayedY = a.y + (b.y - a.y) * frac;
           break;
         }
       }
-      state.shadowPos = { x: delayed.x, y: delayed.y };
+      state.shadowPos = { x: delayedX, y: delayedY };
       state.shadowActive = true;
 
       const px = p.x + p.w / 2;
@@ -761,7 +770,8 @@
       const sy = state.shadowPos.y + p.h / 2;
       const dist = Math.hypot(px - sx, py - sy);
 
-      state.shadowNear = dist < 115;
+      state.shadowDist = dist;
+      state.shadowNear = dist < 125;
 
       // Feedback when shadow enters lower hazard/channel zone
       if (state.shadowPos.y > 410 && !state.shadowHazardWarned) {
@@ -1833,16 +1843,22 @@
 
     ctx.save();
     for (const band of state.fogBands) {
+      // Dynamic fog visibility modulation
+      const dynOpacity = Math.max(
+        0.08,
+        band.baseOpacity + Math.sin(state.time * band.pulseSpeed + band.phase) * 0.08
+      );
+
       const grad = ctx.createLinearGradient(band.x, 0, band.x + band.w, 0);
       grad.addColorStop(0, "rgba(155, 215, 240, 0)");
-      grad.addColorStop(0.35, "rgba(155, 215, 240, 0.22)");
-      grad.addColorStop(0.65, "rgba(185, 235, 255, 0.26)");
+      grad.addColorStop(0.35, `rgba(155, 215, 240, ${dynOpacity.toFixed(2)})`);
+      grad.addColorStop(0.65, `rgba(185, 235, 255, ${(dynOpacity + 0.05).toFixed(2)})`);
       grad.addColorStop(1, "rgba(155, 215, 240, 0)");
       ctx.fillStyle = grad;
       ctx.fillRect(band.x, band.y, band.w, band.h);
 
       // Shimmering refraction edge lines
-      ctx.strokeStyle = "rgba(120, 235, 255, 0.28)";
+      ctx.strokeStyle = `rgba(120, 235, 255, ${(dynOpacity + 0.08).toFixed(2)})`;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let y = band.y; y <= band.y + band.h; y += 14) {
@@ -1851,6 +1867,19 @@
         else ctx.lineTo(rx, y);
       }
       ctx.stroke();
+
+      // Approaching edge warning indicator
+      if (band.vx < 0 && band.x > WORLD_WIDTH - 90 && band.x < WORLD_WIDTH + 20) {
+        ctx.font = "700 9px Segoe UI, sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#8be9fd";
+        ctx.fillText("← FOG BAND", WORLD_WIDTH - 14, band.y + 18);
+      } else if (band.vx > 0 && band.x + band.w > -20 && band.x + band.w < 90) {
+        ctx.font = "700 9px Segoe UI, sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#8be9fd";
+        ctx.fillText("FOG BAND →", 14, band.y + 18);
+      }
     }
 
     // Clear warning when fog band approaches/crosses the ocean channel
@@ -1869,6 +1898,31 @@
     if (!lvl.shadowHazard || state.mode !== "playing") return;
 
     ctx.save();
+
+    // Phase 8: Draw visual trail connecting 3-second delayed path from shadow to player
+    if (state.playerHistory.length > 2) {
+      const targetTime = Math.max(0, state.levelTime - 3.0);
+      ctx.strokeStyle = "rgba(199, 125, 255, 0.36)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < state.playerHistory.length; i += 2) {
+        const pt = state.playerHistory[i];
+        if (pt.t < targetTime) continue;
+        const cx = pt.x + state.player.w / 2;
+        const cy = pt.y + state.player.h / 2;
+        if (!started) {
+          ctx.moveTo(cx, cy);
+          started = true;
+        } else {
+          ctx.lineTo(cx, cy);
+        }
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     if (!state.shadowActive) {
       // 3-second formation countdown ring at starting rock
       const remaining = Math.max(0, 3.0 - state.levelTime);
@@ -1889,7 +1943,7 @@
     const sx = state.shadowPos.x + state.player.w / 2;
     const sy = state.shadowPos.y + state.player.h / 2;
 
-    // Approaching warning aura
+    // Approaching proximity warning aura & distance readout
     if (state.shadowNear) {
       const warnPulse = 24 + Math.sin(state.time * 12) * 4;
       ctx.strokeStyle = "rgba(255, 92, 119, 0.85)";
@@ -1901,7 +1955,7 @@
       ctx.font = "800 10px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       ctx.fillStyle = "#ff5c77";
-      ctx.fillText("SHADOW APPROACHING!", sx, sy - 30);
+      ctx.fillText(`SHADOW CLOSE (${Math.round(state.shadowDist)}px)!`, sx, sy - 30);
     }
 
     // Trailing shadow silhouette
