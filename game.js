@@ -47,15 +47,20 @@
   const finalShieldTextEl = document.getElementById("finalShieldText");
 
   const startBtn = document.getElementById("startBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
   const restartBtn = document.getElementById("restartBtn");
   const overlayStartBtn = document.getElementById("overlayStartBtn");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
   const nextLevelBtn = document.getElementById("nextLevelBtn");
   const winRestartBtn = document.getElementById("winRestartBtn");
   const loseRestartBtn = document.getElementById("loseRestartBtn");
 
   const startOverlay = document.getElementById("startOverlay");
+  const pauseOverlay = document.getElementById("pauseOverlay");
   const winOverlay = document.getElementById("winOverlay");
   const loseOverlay = document.getElementById("loseOverlay");
+  const creditsSectionEl = document.getElementById("creditsSection");
   const winTitleEl = document.getElementById("winTitle");
   const winMessageEl = document.getElementById("winMessage");
   const loseMessageEl = document.getElementById("loseMessage");
@@ -331,6 +336,8 @@
     guardianShield: 100,
     guardianStageFlash: 0,
     guardianDefeatedAnim: 0,
+    levelTransition: 0,
+    lastNodesMarkup: "",
 
     player: {
       x: 340,
@@ -476,6 +483,7 @@
     state.guardianShield = 100;
     state.guardianStageFlash = 0;
     state.guardianDefeatedAnim = 0;
+    state.lastNodesMarkup = "";
 
     updateAlignment();
     updateHUD();
@@ -493,7 +501,18 @@
 
   function startGame() {
     state.mode = "playing";
+    state.levelTransition = 1.0;
     hideAllOverlays();
+  }
+
+  function togglePause() {
+    if (state.mode === "playing") {
+      state.mode = "paused";
+      showOverlay(pauseOverlay);
+    } else if (state.mode === "paused") {
+      state.mode = "playing";
+      hideAllOverlays();
+    }
   }
 
   function restartLevel() {
@@ -558,6 +577,10 @@
       `;
     }
 
+    if (creditsSectionEl) {
+      creditsSectionEl.classList.toggle("hidden", state.currentLevelIndex !== LEVELS.length - 1);
+    }
+
     nextLevelBtn.style.display =
       state.currentLevelIndex < LEVELS.length - 1 ? "inline-flex" : "none";
     showOverlay(winOverlay);
@@ -580,6 +603,7 @@
 
   function hideAllOverlays() {
     startOverlay.classList.add("hidden");
+    if (pauseOverlay) pauseOverlay.classList.add("hidden");
     winOverlay.classList.add("hidden");
     loseOverlay.classList.add("hidden");
   }
@@ -813,6 +837,11 @@
       tuneNode(state.nodes[3], 1);
     }
 
+    // Pause / Resume with P or Escape
+    if ((code === "KeyP" || code === "Escape") && !e.repeat) {
+      togglePause();
+    }
+
     // Quick restart with R
     if (code === "KeyR" && !e.repeat) {
       restartLevel();
@@ -862,6 +891,9 @@
   });
 
   overlayStartBtn.addEventListener("click", startGame);
+  if (pauseBtn) pauseBtn.addEventListener("click", togglePause);
+  if (resumeBtn) resumeBtn.addEventListener("click", togglePause);
+  if (pauseRestartBtn) pauseRestartBtn.addEventListener("click", restartLevel);
   restartBtn.addEventListener("click", restartLevel);
   winRestartBtn.addEventListener("click", restartLevel);
   loseRestartBtn.addEventListener("click", restartLevel);
@@ -988,6 +1020,10 @@
 
     if (state.guardianDefeatedAnim > 0) {
       state.guardianDefeatedAnim = Math.max(0, state.guardianDefeatedAnim - dt * 0.5);
+    }
+
+    if (state.levelTransition > 0) {
+      state.levelTransition = Math.max(0, state.levelTransition - dt * 1.1);
     }
 
     if (state.mode !== "playing") return;
@@ -1439,7 +1475,10 @@
           cancelled: false
         });
       }
-    } else if (state.ripples.length < (lvl.singleChannelOnly ? 1 : 2)) {
+    } else if (
+      state.ripples.length < (lvl.singleChannelOnly ? 1 : 2) &&
+      state.ripplesCancelled + state.ripples.length < lvl.ripplesTarget
+    ) {
       state.rippleSpawnTimer -= dt;
       if (state.rippleSpawnTimer <= 0) {
         state.rippleSpawnTimer = lvl.rippleSpawnInterval;
@@ -1717,8 +1756,8 @@
     if (panelActivationPctEl) panelActivationPctEl.textContent = `${activationPct}%`;
     if (panelActivationBarEl) panelActivationBarEl.style.width = `${activationPct}%`;
 
-    // 2. Active Prism Nodes Status
-    panelNodesListEl.innerHTML = state.nodes
+    // 2. Active Prism Nodes Status (DOM-cached to avoid unnecessary innerHTML churn)
+    const nodesMarkup = state.nodes
       .map((n, idx) => {
         const matched = n.phase === n.targetPhase;
         return `<div class="panel-node-row ${matched ? "aligned" : ""}" data-node-idx="${idx}">
@@ -1727,6 +1766,10 @@
         </div>`;
       })
       .join("");
+    if (nodesMarkup !== state.lastNodesMarkup) {
+      state.lastNodesMarkup = nodesMarkup;
+      panelNodesListEl.innerHTML = nodesMarkup;
+    }
 
     // 3. Environment & Hazard Telemetry
     if (panelEnergyStatusEl) {
@@ -1844,6 +1887,26 @@
     drawFloatingTexts();
     drawFeedbackFlash();
     drawBeaconActivationBeam();
+    drawLevelTransition(lvl);
+  }
+
+  function drawLevelTransition(lvl) {
+    if (state.levelTransition <= 0) return;
+    ctx.save();
+    const alpha = state.levelTransition;
+    ctx.fillStyle = `rgba(4, 11, 22, ${(alpha * 0.65).toFixed(2)})`;
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    ctx.globalAlpha = Math.min(1, alpha * 1.4);
+    ctx.font = "800 22px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#38f2ff";
+    ctx.fillText(`LEVEL ${lvl.id}: ${lvl.name.toUpperCase()}`, WORLD_WIDTH / 2, WORLD_HEIGHT / 2 - 8);
+
+    ctx.font = "600 12px Segoe UI, sans-serif";
+    ctx.fillStyle = "#ffb84d";
+    ctx.fillText(lvl.description, WORLD_WIDTH / 2, WORLD_HEIGHT / 2 + 18);
+    ctx.restore();
   }
 
   function drawBeaconActivationBeam() {

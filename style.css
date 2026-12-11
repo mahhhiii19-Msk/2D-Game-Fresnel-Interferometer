@@ -502,6 +502,44 @@ body {
   padding: 26px 28px;
   text-align: center;
   box-shadow: 0 0 36px rgba(56, 242, 255, 0.2);
+  animation: overlayIn 0.22s ease-out;
+}
+
+@keyframes overlayIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.overlay-credits {
+  margin-top: 14px;
+  margin-bottom: 0 !important;
+  font-size: 0.74rem !important;
+  color: var(--accent-cyan) !important;
+  opacity: 0.85;
+}
+
+.credits-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  border-radius: 9px;
+  background: rgba(43, 228, 184, 0.1);
+  border: 1px solid rgba(43, 228, 184, 0.35);
+  font-size: 0.76rem;
+  color: var(--accent-teal);
+}
+
+.credits-box span {
+  color: var(--text-muted);
+  font-size: 0.7rem;
 }
 
 .overlay-win {

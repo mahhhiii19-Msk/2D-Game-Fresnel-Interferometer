@@ -67,6 +67,7 @@
 
       <div class="hud-actions">
         <button id="startBtn" class="btn btn-primary" type="button">Start Game</button>
+        <button id="pauseBtn" class="btn btn-secondary" type="button">Pause</button>
         <button id="restartBtn" class="btn btn-secondary" type="button">Restart</button>
       </div>
     </header>
@@ -79,15 +80,29 @@
         <!-- Start Overlay -->
         <div class="overlay" id="startOverlay">
           <div class="overlay-card">
-            <span class="overlay-tag">PHASE 3 • INTERFEROMETER CONTROL • HARD</span>
+            <span class="overlay-tag">COASTAL INTERFEROMETER • RESOURCE MANAGEMENT • HARD</span>
             <h2>Beacon Prism Interferometer</h2>
             <p>
-              Shift both wave-splitters into constructive alignment to cancel incoming
-              destructive ripples before they breach the coastal channels. Each shift
-              consumes Prism Energy—manage your resources carefully!
+              Align the lighthouse prism splitters into constructive interference to cancel
+              destructive ripples before Prism Energy depletes. Manage shifts wisely, brave
+              sea-fog refraction, outpace your 3-second shadow, and conquer all five levels!
             </p>
             <div class="overlay-actions">
               <button id="overlayStartBtn" class="btn btn-primary btn-lg" type="button">Start Game</button>
+            </div>
+            <p class="overlay-credits">Move: A/D • Jump: W/Space • Shift: Q/E, 1–4, or Click • Sync: F • Pause: P</p>
+          </div>
+        </div>
+
+        <!-- Pause Overlay -->
+        <div class="overlay hidden" id="pauseOverlay">
+          <div class="overlay-card">
+            <span class="overlay-tag">SIMULATION PAUSED</span>
+            <h2>Beacon Standby</h2>
+            <p>Prism calibration is paused. Resume when ready or restart the current level.</p>
+            <div class="overlay-actions">
+              <button id="resumeBtn" class="btn btn-primary" type="button">Resume</button>
+              <button id="pauseRestartBtn" class="btn btn-secondary" type="button">Restart Level</button>
             </div>
           </div>
         </div>
@@ -99,6 +114,10 @@
             <h2 id="winTitle">Beacon Stabilized!</h2>
             <p id="winMessage">Constructive interference achieved. The coastal beam is online.</p>
             <div class="resource-summary" id="resourceSummary"></div>
+            <div class="credits-box hidden" id="creditsSection">
+              <strong>Mission Complete — Beacon Prism Interferometer</strong>
+              <span>All 5 Coastal Beacons Synchronized • Energy Guardian Defeated</span>
+            </div>
             <div class="overlay-actions">
               <button id="nextLevelBtn" class="btn btn-primary" type="button">Next Level</button>
               <button id="winRestartBtn" class="btn btn-secondary" type="button">Replay Level</button>
@@ -194,8 +213,10 @@
         <div class="control-item"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</div>
         <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd> Jump</div>
         <div class="control-item"><kbd>Q</kbd>/<kbd>E</kbd> Shift Node</div>
+        <div class="control-item"><kbd>1</kbd>–<kbd>4</kbd> Quick Node</div>
         <div class="control-item"><kbd>F</kbd> Sync Shift</div>
         <div class="control-item"><kbd>Click</kbd> Shift Splitter</div>
+        <div class="control-item"><kbd>P</kbd> Pause</div>
         <div class="control-item"><kbd>R</kbd> Restart</div>
       </section>
     </footer>
