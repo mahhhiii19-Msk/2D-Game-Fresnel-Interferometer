@@ -52,15 +52,17 @@
       energyDrain: 3.4,
       misalignPenalty: 2.2,
       chargeRate: 18,
-      fogIntensity: 0.15,
+      fogIntensity: 0, // Phase 4: Level 1 free from active sea-fog bands
       stormIntensity: 0,
+      shadowHazard: false,
+      singleChannelOnly: true,
       nodeTargets: [1, 2],
       nodeStart: [0, 0],
       driftInterval: 0, // No phase drift on Level 1
       ripplesTarget: 3,
-      rippleSpawnInterval: 4.2,
-      rippleSpeed: 68,
-      shiftCost: 2.5
+      rippleSpawnInterval: 3.6,
+      rippleSpeed: 72,
+      shiftCost: 3.5
     },
     {
       id: 2,
@@ -213,6 +215,7 @@
     // Phase 3: Destructive ripples & coastal channel defense
     ripples: [],
     cancelPulses: [],
+    cancelBursts: [],
     ripplesCancelled: 0,
     rippleSpawnTimer: 1.5,
     cancelCooldown: 0,
@@ -286,6 +289,7 @@
     state.floatingTexts = [];
     state.ripples = [];
     state.cancelPulses = [];
+    state.cancelBursts = [];
     state.ripplesCancelled = 0;
     state.rippleSpawnTimer = 1.6;
     state.cancelCooldown = 0;
@@ -592,6 +596,14 @@
       if (ft.life <= 0) state.floatingTexts.splice(i, 1);
     }
 
+    // Phase 4: Update expanding cancellation burst rings
+    for (let i = state.cancelBursts.length - 1; i >= 0; i--) {
+      const b = state.cancelBursts[i];
+      b.radius += 110 * dt;
+      b.alpha -= 1.6 * dt;
+      if (b.alpha <= 0) state.cancelBursts.splice(i, 1);
+    }
+
     if (state.feedbackFlash.alpha > 0) {
       state.feedbackFlash.alpha = Math.max(0, state.feedbackFlash.alpha - dt * 0.8);
     }
@@ -677,12 +689,14 @@
     state.rippleSpawnTimer -= dt;
     if (state.rippleSpawnTimer <= 0) {
       state.rippleSpawnTimer = lvl.rippleSpawnInterval;
-      const targetChannel = COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
+      const targetChannel = lvl.singleChannelOnly
+        ? COASTAL_CHANNELS[0]
+        : COASTAL_CHANNELS[Math.floor(Math.random() * COASTAL_CHANNELS.length)];
       state.ripples.push({
         x: WORLD_WIDTH + 18,
         y: 474 + (Math.random() * 16 - 8),
         targetX: targetChannel.x,
-        channelLabel: targetChannel.label,
+        channelLabel: lvl.singleChannelOnly ? "Narrow Channel" : targetChannel.label,
         speed: lvl.rippleSpeed,
         radius: 14,
         cancelled: false
@@ -718,10 +732,19 @@
       if (dist < 18) {
         ripple.cancelled = true;
         state.ripplesCancelled += 1;
-        state.resonance = Math.min(100, state.resonance + 15);
+        const resBoost = lvl.singleChannelOnly ? 34 : 15;
+        state.resonance = Math.min(100, state.resonance + resBoost);
         state.energy = Math.min(100, state.energy + 2.5);
-        state.feedbackFlash = { color: "#2be4b8", alpha: 0.25 };
-        addFloatingText(ripple.x, ripple.y - 24, "Ripple Cancelled!", "#2be4b8");
+        state.feedbackFlash = { color: "#2be4b8", alpha: 0.28 };
+        state.cancelBursts.push({ x: ripple.x, y: ripple.y, radius: 10, alpha: 1 });
+        addFloatingText(
+          ripple.x,
+          ripple.y - 24,
+          lvl.singleChannelOnly
+            ? `Challenge ${Math.min(state.ripplesCancelled, lvl.ripplesTarget)}/${lvl.ripplesTarget} Cleared!`
+            : "Ripple Cancelled!",
+          "#2be4b8"
+        );
         state.cancelPulses.splice(i, 1);
       } else {
         pulse.x += (dx / dist) * pulse.speed * dt;
@@ -836,6 +859,7 @@
     drawRipplesAndPulses();
     drawPlayer();
     drawAtmosphere(lvl);
+    drawChallengeProgress(lvl);
     drawFloatingTexts();
     drawFeedbackFlash();
   }
@@ -1492,8 +1516,20 @@
   }
 
   function drawCoastalChannels() {
+    const lvl = LEVELS[state.currentLevelIndex];
+    const channels = lvl.singleChannelOnly ? [COASTAL_CHANNELS[0]] : COASTAL_CHANNELS;
+
     ctx.save();
-    for (const ch of COASTAL_CHANNELS) {
+    for (const ch of channels) {
+      // Narrow ocean channel objective corridor highlight on Level 1
+      if (lvl.singleChannelOnly) {
+        const corridorGrad = ctx.createLinearGradient(ch.x - 24, 448, ch.x + 24, 520);
+        corridorGrad.addColorStop(0, "rgba(56, 242, 255, 0.16)");
+        corridorGrad.addColorStop(1, "rgba(56, 242, 255, 0)");
+        ctx.fillStyle = corridorGrad;
+        ctx.fillRect(ch.x - 24, 448, 48, 72);
+      }
+
       // Channel warning buoy / marker gate
       const pulse = 0.45 + 0.3 * Math.sin(state.time * 3.5);
       ctx.strokeStyle = `rgba(255, 184, 77, ${pulse.toFixed(2)})`;
@@ -1507,8 +1543,8 @@
 
       ctx.font = "700 9px Segoe UI, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(255, 200, 115, 0.8)";
-      ctx.fillText(ch.label.toUpperCase(), ch.x, 440);
+      ctx.fillStyle = "rgba(255, 200, 115, 0.85)";
+      ctx.fillText(lvl.singleChannelOnly ? "NARROW CHANNEL" : ch.label.toUpperCase(), ch.x, 440);
     }
     ctx.restore();
   }
@@ -1545,6 +1581,40 @@
       ctx.fill();
       ctx.shadowBlur = 0;
     }
+
+    // Expanding cancellation burst rings
+    for (const b of state.cancelBursts) {
+      ctx.strokeStyle = `rgba(43, 228, 184, ${Math.max(0, b.alpha).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawChallengeProgress(lvl) {
+    if (state.mode !== "playing") return;
+
+    const cancelled = Math.min(state.ripplesCancelled, lvl.ripplesTarget);
+    const label = `LEVEL ${lvl.id} • RIPPLES CANCELLED: ${cancelled}/${lvl.ripplesTarget}`;
+    const pillW = 276;
+    const pillX = (WORLD_WIDTH - pillW) / 2;
+    const pillY = 14;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(6, 16, 28, 0.78)";
+    ctx.strokeStyle = state.alignment === 100 ? "rgba(43, 228, 184, 0.7)" : "rgba(56, 242, 255, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, 28, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = "700 11px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = state.alignment === 100 ? "#2be4b8" : "#e6f4ff";
+    ctx.fillText(label, WORLD_WIDTH / 2, pillY + 18);
     ctx.restore();
   }
 
